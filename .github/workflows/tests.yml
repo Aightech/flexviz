@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         python: ["3.9", "3.12"]   # 3.9 is what KiCad ships on macOS
     steps:
       - uses: actions/checkout@v4
@@ -61,7 +61,8 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends \
             xvfb xauth libgl1-mesa-dri python3-wxgtk4.0 python3-opengl \
-            python3-numpy python3-matplotlib python3-pytest python3-venv python3-pip
+            python3-numpy python3-matplotlib python3-pytest python3-venv python3-pip x11-utils
+          pip3 install --break-system-packages "kicad-python>=0.6.0"
       - run: xvfb-run -a -s "-screen 0 1280x1024x24" python3 -m pytest tests -rs
 
   kicad-windows:

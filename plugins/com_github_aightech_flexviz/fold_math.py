@@ -30,6 +30,13 @@ class FoldMarkerGeometry:
     perp: tuple[float, float]       # Unit perpendicular vector
 
 
+def layer_not_enabled_message(layer_name: str) -> str:
+    """Explain why a marker cannot be drawn on a layer the board does not use."""
+    return (f"The layer {layer_name} is not enabled in this board, so KiCad would discard "
+            "the fold marker.\n\nEnable it in File > Board Setup > Board Editor Layers, "
+            "or choose another marker layer in the viewer.")
+
+
 def format_angle(angle_degrees: float) -> str:
     """Angle as written on the board: up to two decimals, none when whole."""
     return f"{round(angle_degrees, 2):g}°"

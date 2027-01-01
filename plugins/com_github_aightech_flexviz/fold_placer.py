@@ -17,11 +17,11 @@ import wx
 try:
     from .config import FlexConfig
     from .fold_dialog import FoldParametersDialog
-    from .fold_math import compute_fold_marker_geometry, format_angle
+    from .fold_math import compute_fold_marker_geometry, format_angle, layer_not_enabled_message
 except ImportError:
     from config import FlexConfig
     from fold_dialog import FoldParametersDialog
-    from fold_math import compute_fold_marker_geometry, format_angle
+    from fold_math import compute_fold_marker_geometry, format_angle, layer_not_enabled_message
 
 
 # KiCad internal units are nanometers
@@ -50,6 +50,8 @@ class FoldMarkerCreator:
         path = board.GetFileName()
         config = FlexConfig.load_for_pcb(path) if path else FlexConfig()
         self.marker_layer = getattr(pcbnew, config.marker_layer.replace(".", "_"), pcbnew.User_1)
+        if not board.IsLayerEnabled(self.marker_layer):
+            raise ValueError(layer_not_enabled_message(config.marker_layer))
 
     def create_fold_marker(self, point_a, point_b, angle_degrees, radius_mm):
         """Create a fold marker with two parallel lines and a dimension."""
@@ -251,6 +253,12 @@ def run_fold_placer():
 
     point_a, point_b = line_points
 
+    try:
+        creator = FoldMarkerCreator(board)
+    except ValueError as error:
+        wx.MessageBox(str(error), "Create Fold", wx.OK | wx.ICON_WARNING)
+        return
+
     # Calculate line length
     dx = point_b[0] - point_a[0]
     dy = point_b[1] - point_a[1]
@@ -278,7 +286,6 @@ def run_fold_placer():
     if dlg.ShowModal() == wx.ID_OK:
         angle, radius = dlg.get_result()
 
-        creator = FoldMarkerCreator(board)
         items = creator.create_fold_marker(point_a, point_b, angle, radius)
 
         if items:

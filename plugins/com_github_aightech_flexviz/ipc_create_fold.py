@@ -24,11 +24,11 @@ import wx
 from kipy import KiCad
 from kipy.board_types import BoardLayer, BoardSegment, LeaderDimension, Pad, Via
 from kipy.geometry import Vector2
-from kipy.proto.common.types.base_types_pb2 import StrokeLineStyle
+from kipy.proto.common.types.enums_pb2 import StrokeLineStyle
 from kipy.util.units import from_mm, to_mm
 
 from fold_dialog import FoldParametersDialog
-from fold_math import compute_fold_marker_geometry
+from fold_math import compute_fold_marker_geometry, layer_not_enabled_message
 
 
 # ---- Selection helpers -------------------------------------------------------
@@ -72,9 +72,16 @@ def get_selected_points_ipc(board):
 
 # ---- Marker creation ---------------------------------------------------------
 
-def marker_layer(config):
-    """KiCad layer that holds the fold markers, e.g. "User.3" -> BL_User_3."""
-    return getattr(BoardLayer, "BL_" + config.marker_layer.replace(".", "_"), BoardLayer.BL_User_1)
+def marker_layer(board, config):
+    """KiCad layer that holds the fold markers, e.g. "User.3" -> BL_User_3.
+
+    Raises:
+        ValueError: If the board does not use that layer
+    """
+    layer = getattr(BoardLayer, "BL_" + config.marker_layer.replace(".", "_"), BoardLayer.BL_User_1)
+    if layer not in board.get_enabled_layers():
+        raise ValueError(layer_not_enabled_message(config.marker_layer))
+    return layer
 
 
 def create_marker(board, geom, layer):
@@ -93,6 +100,12 @@ def create_marker(board, geom, layer):
     leader.start, leader.end, leader.layer = vector(geom.dim_start), vector(geom.dim_end), layer
     leader.override_text_enabled = True
     leader.override_text = geom.angle_text
+    # The API applies no defaults: unset sizes are zero and the text lands at the sheet origin
+    leader.line_thickness = from_mm(0.15)
+    leader.arrow_length = from_mm(1.27)
+    leader.text.position = vector(geom.dim_end)
+    leader.text.attributes.size = Vector2.from_xy(from_mm(1.5), from_mm(1.5))
+    leader.text.attributes.stroke_width = from_mm(0.2)
 
     commit = board.begin_commit()
     try:
@@ -141,8 +154,13 @@ def main():
         wx.MessageBox("Selected line is too short.", "Create Fold", wx.OK | wx.ICON_WARNING)
         return
 
-    # Show parameter dialog
     app = wx.App()
+    try:
+        layer = marker_layer(board, load_config(board_file_path(board)))
+    except ValueError as error:
+        wx.MessageBox(str(error), "Create Fold", wx.OK | wx.ICON_WARNING)
+        return
+
     dlg = FoldParametersDialog(None, length_mm)
     if dlg.ShowModal() != wx.ID_OK:
         dlg.Destroy()
@@ -156,7 +174,7 @@ def main():
         wx.MessageBox("Failed to compute fold geometry.", "Create Fold", wx.OK | wx.ICON_ERROR)
         return
 
-    created = create_marker(board, geom, marker_layer(load_config(board_file_path(board))))
+    created = create_marker(board, geom, layer)
 
     # Let user position the marker interactively
     if created:

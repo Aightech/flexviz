@@ -1,3 +1,7 @@
 kicad-python>=0.6.0
 numpy
 PyOpenGL
+# KiCad 11 no longer ships wxPython. An installed distribution package is used if
+# there is one. KiCad accepts only prebuilt wheels, and one requirement without a
+# wheel makes the whole install fail, so Linux systems without one are left out.
+wxPython>=4.2; sys_platform != "linux" or (platform_machine == "x86_64" and python_version >= "3.12")

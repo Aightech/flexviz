@@ -49,7 +49,16 @@ def test_created_fold_is_detected_with_its_exact_values(board_path):
 def test_fold_is_drawn_on_the_configured_layer(board_path):
     FlexConfig(marker_layer="User.3").save_for_pcb(board_path)
     board = pcbnew.LoadBoard(str(board_path))
+    board.SetEnabledLayers(board.GetEnabledLayers().AddLayer(pcbnew.User_3))
     assert {item.GetLayer() for item in add_fold(board)} == {pcbnew.User_3}
+
+
+def test_layer_missing_from_the_board_is_refused(board_path):
+    """KiCad silently drops items drawn on a layer that is not enabled."""
+    FlexConfig(marker_layer="User.7").save_for_pcb(board_path)
+    board = pcbnew.LoadBoard(str(board_path))
+    with pytest.raises(ValueError, match="User.7.*not enabled"):
+        add_fold(board)
 
 
 def test_reading_the_open_board_leaves_the_file_alone(board_path):
