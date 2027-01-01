@@ -8,13 +8,19 @@ that can be queried for board data.
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Union, Iterator, Optional
+import math
 import re
 
-# Default sagitta target (mm) for adaptive arc tessellation in rendering paths.
-# Sagitta is the max deflection between an arc and its chord-approximation;
-# 0.05 mm is below typical screen resolution at PCB scale, so corners look
-# smooth without bloating vertex counts.
-RENDER_ARC_SAGITTA_MM = 0.05
+try:
+    from .board_shapes import (
+        read_layer_shapes, contour_vertices, contour_area, circle_contour,
+        circle_points, has_arcs,
+    )
+except ImportError:
+    from board_shapes import (
+        read_layer_shapes, contour_vertices, contour_area, circle_contour,
+        circle_points, has_arcs,
+    )
 
 
 @dataclass
@@ -310,9 +316,7 @@ class KiCadPCB:
     def __init__(self, root: SExpr):
         self.root = root
         self._board_info = None
-        self._outline = None
-        self._polygon_cutouts = None  # Polygon cutouts from Edge.Cuts
-        self._circle_cutouts = None   # Circle cutouts from Edge.Cuts
+        self._edge_cuts_cache = None
         self._graphic_lines = None
         self._dimensions = None
         self._traces = None
@@ -367,540 +371,50 @@ class KiCadPCB:
         self._board_info = info
         return info
 
+    def _edge_cuts(self) -> dict:
+        """Board edges, split into the outline (largest shape) and the cutouts."""
+        if self._edge_cuts_cache is None:
+            shapes = read_layer_shapes(self.root, 'Edge.Cuts', include_footprints=True)
+            contours = shapes.polygons + shapes.chained
+            circles = [c for c in shapes.circles if c[2] > 0.01]
+
+            outline = max(contours, key=contour_area, default=None)
+            largest_circle = max(circles, key=lambda c: c[2], default=None)
+            outline_area = contour_area(outline) if outline else 0.0
+            if largest_circle and math.pi * largest_circle[2] ** 2 > outline_area:
+                outline = circle_contour(*largest_circle)
+                circles.remove(largest_circle)
+
+            self._edge_cuts_cache = {
+                'outline': outline or [],
+                'cutouts': [c for c in contours if c is not outline],
+                'circles': circles,
+            }
+        return self._edge_cuts_cache
+
     def get_board_outline(self) -> list[tuple[float, float]]:
-        """
-        Extract board outline from Edge.Cuts layer.
-
-        Returns list of (x, y) vertices forming the outline polygon (largest polygon).
-        """
-        self._parse_edge_cuts_polygons()
-        return self._outline
-
-    def get_polygon_cutouts(self) -> list[list[tuple[float, float]]]:
-        """
-        Get polygon cutouts from Edge.Cuts layer.
-
-        Returns list of polygon vertex lists representing internal cutouts
-        (all closed polygons except the largest/outer one).
-        """
-        self._parse_edge_cuts_polygons()
-        return self._polygon_cutouts
+        """Return the (x, y) vertices of the board outline, with arcs tessellated."""
+        return contour_vertices(self._edge_cuts()['outline'])
 
     def get_board_outline_with_arcs(self) -> tuple[list[tuple[float, float]], list[dict]]:
         """
         Extract board outline with arc information preserved.
 
         Returns:
-            Tuple of (vertices, segments) where:
-            - vertices: list of (x, y) points (for compatibility, arcs linearized)
-            - segments: list of segment dicts with keys:
-                - type: "line" or "arc"
-                - start: (x, y)
-                - end: (x, y)
-                - mid: (x, y) for arcs (point on arc)
-                - center: (x, y) for arcs
-                - radius: float for arcs
+            Tuple of (vertices, segments): the tessellated outline, and the
+            line/arc segments it came from (see ``board_shapes``).
         """
-        import math
-
-        # Collect raw segments with type info
-        raw_segments = []  # [(start, end, type, arc_info), ...]
-
-        for line in self.root.find_all('gr_line'):
-            layer = line['layer']
-            if layer and layer.get_string(0) == 'Edge.Cuts':
-                start = line['start']
-                end = line['end']
-                if start and end:
-                    raw_segments.append({
-                        'type': 'line',
-                        'start': (start.get_float(0), start.get_float(1)),
-                        'end': (end.get_float(0), end.get_float(1)),
-                    })
-
-        for arc in self.root.find_all('gr_arc'):
-            layer = arc['layer']
-            if layer and layer.get_string(0) == 'Edge.Cuts':
-                start = arc['start']
-                mid = arc['mid']
-                end = arc['end']
-                if start and end:
-                    start_pt = (start.get_float(0), start.get_float(1))
-                    end_pt = (end.get_float(0), end.get_float(1))
-                    mid_pt = (mid.get_float(0), mid.get_float(1)) if mid else None
-
-                    # Calculate arc center and radius from 3 points
-                    center = None
-                    radius = 0.0
-                    if mid_pt:
-                        ax, ay = start_pt
-                        bx, by = mid_pt
-                        cx, cy = end_pt
-
-                        d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
-                        if abs(d) > 1e-10:
-                            ux = ((ax*ax + ay*ay) * (by - cy) + (bx*bx + by*by) * (cy - ay) + (cx*cx + cy*cy) * (ay - by)) / d
-                            uy = ((ax*ax + ay*ay) * (cx - bx) + (bx*bx + by*by) * (ax - cx) + (cx*cx + cy*cy) * (bx - ax)) / d
-                            center = (ux, uy)
-                            radius = math.sqrt((ax - ux)**2 + (ay - uy)**2)
-
-                    raw_segments.append({
-                        'type': 'arc',
-                        'start': start_pt,
-                        'end': end_pt,
-                        'mid': mid_pt,
-                        'center': center,
-                        'radius': radius,
-                    })
-
-        for rect in self.root.find_all('gr_rect'):
-            layer = rect['layer']
-            if layer and layer.get_string(0) == 'Edge.Cuts':
-                start = rect['start']
-                end = rect['end']
-                if start and end:
-                    x1, y1 = start.get_float(0), start.get_float(1)
-                    x2, y2 = end.get_float(0), end.get_float(1)
-                    raw_segments.append({'type': 'line', 'start': (x1, y1), 'end': (x2, y1)})
-                    raw_segments.append({'type': 'line', 'start': (x2, y1), 'end': (x2, y2)})
-                    raw_segments.append({'type': 'line', 'start': (x2, y2), 'end': (x1, y2)})
-                    raw_segments.append({'type': 'line', 'start': (x1, y2), 'end': (x1, y1)})
-
-        if not raw_segments:
-            return [], []
-
-        # Order segments into a closed polygon
-        ordered_segments = self._order_segments_with_arcs(raw_segments)
-
-        if not ordered_segments:
-            return [], []
-
-        # Find the largest polygon (outline) by computing approximate area
-        def polygon_area_from_segments(segs):
-            # Extract vertices for area calculation
-            verts = [s['start'] for s in segs]
-            n = len(verts)
-            if n < 3:
-                return 0
-            area = 0
-            for i in range(n):
-                j = (i + 1) % n
-                area += verts[i][0] * verts[j][1]
-                area -= verts[j][0] * verts[i][1]
-            return abs(area) / 2
-
-        # Sort by area, largest first
-        ordered_segments.sort(key=polygon_area_from_segments, reverse=True)
-
-        # Use the largest as outline
-        outline_segments = ordered_segments[0] if ordered_segments else []
-
-        # Generate vertices from segments (linearize arcs for rendering).
-        # Use adaptive sagitta tessellation so rounded corners look smooth at
-        # every radius without bloating the vertex list.
-        vertices = []
-        for seg in outline_segments:
-            vertices.append(seg['start'])
-            if seg['type'] == 'arc' and seg.get('mid'):
-                arc_verts = self._arc_to_vertices(seg, max_sagitta=RENDER_ARC_SAGITTA_MM)
-                vertices.extend(arc_verts[1:-1])  # Skip start (already added) and end (added by next segment)
-
-        return vertices, outline_segments
-
-    def _order_segments_with_arcs(self, segments: list, tolerance: float = 0.01) -> list[list[dict]]:
-        """
-        Order segments (including arcs) into continuous closed polygons.
-        Returns list of all closed polygons, each as a list of segment dicts.
-        """
-        if not segments:
-            return []
-
-        def point_eq(p1, p2):
-            return abs(p1[0] - p2[0]) < tolerance and abs(p1[1] - p2[1]) < tolerance
-
-        remaining = list(segments)
-        all_polygons = []
-
-        while remaining:
-            # Start a new polygon with the first remaining segment
-            current_seg = remaining.pop(0)
-            ordered = [current_seg]
-
-            max_iterations = len(segments) * 2
-            iterations = 0
-
-            while remaining and iterations < max_iterations:
-                iterations += 1
-                found = False
-                current_end = ordered[-1]['end']
-                current_start = ordered[0]['start']
-
-                for i, seg in enumerate(remaining):
-                    # Check if segment connects to end
-                    if point_eq(seg['start'], current_end):
-                        ordered.append(seg)
-                        remaining.pop(i)
-                        found = True
-                        break
-                    elif point_eq(seg['end'], current_end):
-                        # Reverse segment
-                        seg['start'], seg['end'] = seg['end'], seg['start']
-                        ordered.append(seg)
-                        remaining.pop(i)
-                        found = True
-                        break
-                    # Check if segment connects to start
-                    elif point_eq(seg['end'], current_start):
-                        ordered.insert(0, seg)
-                        remaining.pop(i)
-                        found = True
-                        break
-                    elif point_eq(seg['start'], current_start):
-                        # Reverse segment
-                        seg['start'], seg['end'] = seg['end'], seg['start']
-                        ordered.insert(0, seg)
-                        remaining.pop(i)
-                        found = True
-                        break
-
-                if not found:
-                    break
-
-            # Store this polygon if closed and has enough segments
-            if len(ordered) >= 3:
-                # Check if closed
-                if point_eq(ordered[0]['start'], ordered[-1]['end']):
-                    all_polygons.append(ordered)
-
-        return all_polygons
-
-    def _arc_to_vertices(self, arc_seg: dict, segments_per_90deg: int = 8,
-                         max_seg_length: float = 0.0,
-                         max_sagitta: float = 0.0) -> list[tuple[float, float]]:
-        """Convert an arc segment to linearized vertices.
-
-        max_sagitta (mm), when > 0, drives adaptive tessellation: the number
-        of segments is chosen so each chord deflects from the true arc by at
-        most max_sagitta. Tight corners get more samples, gentle curves get
-        fewer. Takes precedence over max_seg_length and segments_per_90deg.
-        """
-        import math
-
-        start = arc_seg['start']
-        mid = arc_seg.get('mid')
-        end = arc_seg['end']
-
-        if not mid:
-            return [start, end]
-
-        # Use the existing linearize_arc logic
-        arc_segments = self._linearize_arc(start, mid, end, segments_per_90deg,
-                                           max_seg_length=max_seg_length,
-                                           max_sagitta=max_sagitta)
-
-        # Extract vertices from segments
-        vertices = [start]
-        for seg in arc_segments:
-            vertices.append(seg[1])
-
-        return vertices
-
-    def _linearize_arc(
-        self,
-        start: tuple[float, float],
-        mid: tuple[float, float],
-        end: tuple[float, float],
-        segments_per_90deg: int = 8,
-        max_seg_length: float = 0.0,
-        max_sagitta: float = 0.0
-    ) -> list[tuple[tuple[float, float], tuple[float, float]]]:
-        """
-        Linearize an arc defined by 3 points into line segments.
-
-        Args:
-            start: Start point of arc
-            mid: Middle point of arc (on the arc)
-            end: End point of arc
-            segments_per_90deg: Number of segments per 90 degrees of arc
-                (used only when max_seg_length and max_sagitta are both 0)
-            max_seg_length: If > 0 and max_sagitta is 0, use chord-length
-                based tessellation.
-            max_sagitta: If > 0, use adaptive sagitta-based tessellation —
-                each chord deflects from the true arc by at most this many
-                mm. Takes precedence over the other tessellation modes.
-
-        Returns:
-            List of line segments [(p1, p2), ...]
-        """
-        import math
-
-        if mid is None:
-            # No mid point, just return straight line
-            return [(start, end)]
-
-        # Calculate circle center from 3 points
-        # Using the perpendicular bisector method
-        ax, ay = start
-        bx, by = mid
-        cx, cy = end
-
-        d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
-        if abs(d) < 1e-10:
-            # Points are collinear, return straight line
-            return [(start, end)]
-
-        ux = ((ax*ax + ay*ay) * (by - cy) + (bx*bx + by*by) * (cy - ay) + (cx*cx + cy*cy) * (ay - by)) / d
-        uy = ((ax*ax + ay*ay) * (cx - bx) + (bx*bx + by*by) * (ax - cx) + (cx*cx + cy*cy) * (bx - ax)) / d
-
-        center = (ux, uy)
-        radius = math.sqrt((ax - ux)**2 + (ay - uy)**2)
-
-        # Calculate angles
-        angle_start = math.atan2(ay - uy, ax - ux)
-        angle_mid = math.atan2(by - uy, bx - ux)
-        angle_end = math.atan2(cy - uy, cx - ux)
-
-        # Determine arc direction (clockwise or counter-clockwise)
-        # by checking if mid is on the shorter or longer arc
-        def normalize_angle(a):
-            while a < 0:
-                a += 2 * math.pi
-            while a >= 2 * math.pi:
-                a -= 2 * math.pi
-            return a
-
-        angle_start = normalize_angle(angle_start)
-        angle_mid = normalize_angle(angle_mid)
-        angle_end = normalize_angle(angle_end)
-
-        # Check if going CCW from start through mid to end
-        def angle_between(a1, a2):
-            diff = a2 - a1
-            while diff < 0:
-                diff += 2 * math.pi
-            while diff >= 2 * math.pi:
-                diff -= 2 * math.pi
-            return diff
-
-        ccw_to_mid = angle_between(angle_start, angle_mid)
-        ccw_to_end = angle_between(angle_start, angle_end)
-
-        if ccw_to_mid < ccw_to_end:
-            # CCW direction
-            total_angle = ccw_to_end
-            direction = 1
-        else:
-            # CW direction
-            total_angle = 2 * math.pi - ccw_to_end
-            direction = -1
-
-        # Calculate number of segments
-        if max_sagitta > 0 and radius > 0:
-            # Adaptive: pick subdivision so each chord deflects from the arc
-            # by at most max_sagitta mm. sagitta s = r(1 - cos(θ/2)), so the
-            # angle per chord is θ = 2·acos(1 - s/r). Tight curves get more
-            # samples, gentle curves get fewer.
-            if max_sagitta >= radius:
-                num_segments = 2  # one chord per half-arc is enough
-            else:
-                theta_per_seg = 2.0 * math.acos(1.0 - max_sagitta / radius)
-                num_segments = max(2, int(math.ceil(total_angle / theta_per_seg)))
-        elif max_seg_length > 0:
-            arc_length = radius * total_angle
-            num_segments = max(2, int(math.ceil(arc_length / max_seg_length)))
-        else:
-            num_segments = max(2, int(total_angle / (math.pi / 2) * segments_per_90deg))
-
-        # Generate points along arc
-        segments = []
-        prev_point = start
-
-        for i in range(1, num_segments + 1):
-            t = i / num_segments
-            angle = angle_start + direction * total_angle * t
-            x = ux + radius * math.cos(angle)
-            y = uy + radius * math.sin(angle)
-            point = (x, y)
-            segments.append((prev_point, point))
-            prev_point = point
-
-        return segments
-
-    def _order_segments(self, segments: list, tolerance: float = 0.01) -> list[list[tuple[float, float]]]:
-        """
-        Order line segments into continuous polygons.
-        Returns list of all closed polygons found.
-        """
-        if not segments:
-            return []
-
-        def point_eq(p1, p2):
-            return abs(p1[0] - p2[0]) < tolerance and abs(p1[1] - p2[1]) < tolerance
-
-        remaining = list(segments)
-        all_polygons = []
-
-        while remaining:
-            # Start a new polygon with the first remaining segment
-            ordered = [remaining[0][0], remaining[0][1]]
-            remaining.pop(0)
-
-            # Keep adding segments that connect
-            max_iterations = len(segments) * 2
-            iterations = 0
-
-            while remaining and iterations < max_iterations:
-                iterations += 1
-                found = False
-
-                for i, seg in enumerate(remaining):
-                    # Check if segment connects to end of ordered list
-                    if point_eq(seg[0], ordered[-1]):
-                        ordered.append(seg[1])
-                        remaining.pop(i)
-                        found = True
-                        break
-                    elif point_eq(seg[1], ordered[-1]):
-                        ordered.append(seg[0])
-                        remaining.pop(i)
-                        found = True
-                        break
-                    # Check if segment connects to start of ordered list
-                    elif point_eq(seg[1], ordered[0]):
-                        ordered.insert(0, seg[0])
-                        remaining.pop(i)
-                        found = True
-                        break
-                    elif point_eq(seg[0], ordered[0]):
-                        ordered.insert(0, seg[1])
-                        remaining.pop(i)
-                        found = True
-                        break
-
-                if not found:
-                    # No connecting segment found, polygon is complete
-                    break
-
-            # Remove duplicate end point if polygon is closed
-            if len(ordered) > 1 and point_eq(ordered[0], ordered[-1]):
-                ordered.pop()
-
-            # Store this polygon if it has at least 3 vertices
-            if len(ordered) >= 3:
-                all_polygons.append(ordered)
-
-        return all_polygons
-
-    def _parse_edge_cuts_polygons(self):
-        """Parse all polygons from Edge.Cuts layer."""
-        if self._outline is not None:
-            return  # Already parsed
-
-        # Collect all Edge.Cuts segments
-        segments = []
-
-        for line in self.root.find_all('gr_line'):
-            layer = line['layer']
-            if layer and layer.get_string(0) == 'Edge.Cuts':
-                start = line['start']
-                end = line['end']
-                if start and end:
-                    segments.append((
-                        (start.get_float(0), start.get_float(1)),
-                        (end.get_float(0), end.get_float(1))
-                    ))
-
-        for arc in self.root.find_all('gr_arc'):
-            layer = arc['layer']
-            if layer and layer.get_string(0) == 'Edge.Cuts':
-                start = arc['start']
-                mid = arc['mid']
-                end = arc['end']
-                if start and end:
-                    arc_segments = self._linearize_arc(
-                        (start.get_float(0), start.get_float(1)),
-                        (mid.get_float(0), mid.get_float(1)) if mid else None,
-                        (end.get_float(0), end.get_float(1)),
-                        max_seg_length=2.0
-                    )
-                    segments.extend(arc_segments)
-
-        for rect in self.root.find_all('gr_rect'):
-            layer = rect['layer']
-            if layer and layer.get_string(0) == 'Edge.Cuts':
-                start = rect['start']
-                end = rect['end']
-                if start and end:
-                    x1, y1 = start.get_float(0), start.get_float(1)
-                    x2, y2 = end.get_float(0), end.get_float(1)
-                    segments.append(((x1, y1), (x2, y1)))
-                    segments.append(((x2, y1), (x2, y2)))
-                    segments.append(((x2, y2), (x1, y2)))
-                    segments.append(((x1, y2), (x1, y1)))
-
-        # Order segments into polygons
-        all_polygons = self._order_segments(segments)
-
-        if not all_polygons:
-            self._outline = []
-            self._polygon_cutouts = []
-            return
-
-        # Calculate area for each polygon
-        def polygon_area(vertices):
-            n = len(vertices)
-            if n < 3:
-                return 0
-            area = 0
-            for i in range(n):
-                j = (i + 1) % n
-                area += vertices[i][0] * vertices[j][1]
-                area -= vertices[j][0] * vertices[i][1]
-            return abs(area) / 2
-
-        # Sort by area (largest first)
-        all_polygons.sort(key=polygon_area, reverse=True)
-
-        # Largest is the outline, rest are cutouts
-        self._outline = all_polygons[0]
-        self._polygon_cutouts = all_polygons[1:] if len(all_polygons) > 1 else []
+        outline = self._edge_cuts()['outline']
+        return contour_vertices(outline), outline
+
+    def get_polygon_cutouts(self) -> list[list[tuple[float, float]]]:
+        """Return the vertices of every non-circular opening in the board."""
+        return [contour_vertices(c) for c in self._edge_cuts()['cutouts']]
 
     def get_circle_cutouts(self) -> list[CircleCutout]:
-        """
-        Get circular cutouts from Edge.Cuts layer.
-
-        Returns list of CircleCutout objects representing holes in the board.
-        """
-        if self._circle_cutouts is not None:
-            return self._circle_cutouts
-
-        import math
-
-        self._circle_cutouts = []
-
-        for circle in self.root.find_all('gr_circle'):
-            layer = circle['layer']
-            if layer and layer.get_string(0) == 'Edge.Cuts':
-                center = circle['center']
-                end = circle['end']
-
-                if center and end:
-                    cx = center.get_float(0)
-                    cy = center.get_float(1)
-                    ex = end.get_float(0)
-                    ey = end.get_float(1)
-
-                    # Calculate radius from center to end point
-                    radius = math.sqrt((ex - cx)**2 + (ey - cy)**2)
-
-                    if radius > 0.01:  # Ignore very small circles
-                        self._circle_cutouts.append(CircleCutout(
-                            center_x=cx,
-                            center_y=cy,
-                            radius=radius
-                        ))
-
-        return self._circle_cutouts
+        """Return the circular openings in the board."""
+        return [CircleCutout(center_x=x, center_y=y, radius=r)
+                for x, y, r in self._edge_cuts()['circles']]
 
     def get_graphic_lines(self, layer: str = None) -> list[GraphicLine]:
         """
@@ -1212,8 +726,6 @@ class KiCadPCB:
 
         Returns absolute positions (footprint position + pad offset with rotation).
         """
-        import math
-
         holes = []
         footprints = self.get_footprints()
 
@@ -1292,295 +804,22 @@ class KiCadPCB:
 
     def get_layer_polygons(self, layer: str) -> list[LayerPolygon]:
         """
-        Extract closed polygons from a specific layer.
+        Extract the closed shapes of a layer (polygons, rectangles, circles,
+        and loops of lines, arcs and curves).
 
-        Supports:
-        - gr_poly: Explicit polygons
-        - gr_rect: Rectangles (converted to 4-vertex polygon)
-        - gr_line/gr_arc: Connected line/arc segments forming closed shapes
-
-        Args:
-            layer: Layer name (e.g., 'User.2')
-
-        Returns:
-            List of LayerPolygon objects
+        ``segments`` is filled when a shape has arcs or was drawn as separate
+        segments, so STEP export can reproduce exact curves.
         """
-        import math
-        if layer in self._layer_polygons_cache:
-            return self._layer_polygons_cache[layer]
-
-        polygons = []
-
-        # 1. Extract explicit polygons (gr_poly)
-        #    KiCad 10+ can store arcs inside pts as (arc (start ..) (mid ..) (end ..))
-        for poly in self.root.find_all('gr_poly'):
-            layer_expr = poly['layer']
-            if not layer_expr or layer_expr.get_string(0) != layer:
-                continue
-
-            pts = poly['pts']
-            if pts:
-                vertices = []
-                segments = []
-                # Plain xy points
-                for xy in pts.find_all('xy'):
-                    vertices.append((xy.get_float(0), xy.get_float(1)))
-                # Arc sub-elements (KiCad 10+). Tessellate to adaptive sagitta
-                # so the polygon's vertex list reflects the actual curvature
-                # (rendering uses .vertices, while STEP export uses .segments).
-                for arc in pts.find_all('arc'):
-                    a_start = arc['start']
-                    a_mid = arc['mid']
-                    a_end = arc['end']
-                    if a_start and a_end:
-                        sp = (a_start.get_float(0), a_start.get_float(1))
-                        ep = (a_end.get_float(0), a_end.get_float(1))
-                        mp = (a_mid.get_float(0), a_mid.get_float(1)) if a_mid else None
-                        vertices.append(sp)
-                        center = None
-                        radius = 0.0
-                        if mp:
-                            ax, ay = sp
-                            bx, by = mp
-                            cx, cy = ep
-                            d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
-                            if abs(d) > 1e-10:
-                                ux = ((ax*ax + ay*ay) * (by - cy) + (bx*bx + by*by) * (cy - ay) + (cx*cx + cy*cy) * (ay - by)) / d
-                                uy = ((ax*ax + ay*ay) * (cx - bx) + (bx*bx + by*by) * (ax - cx) + (cx*cx + cy*cy) * (bx - ax)) / d
-                                center = (ux, uy)
-                                radius = math.sqrt((ax - ux)**2 + (ay - uy)**2)
-                            # Add intermediate samples along the arc so the
-                            # rendered polygon shows the curve.
-                            arc_verts = self._arc_to_vertices(
-                                {'start': sp, 'mid': mp, 'end': ep},
-                                max_sagitta=RENDER_ARC_SAGITTA_MM,
-                            )
-                            vertices.extend(arc_verts[1:-1])
-                        segments.append({
-                            'type': 'arc', 'start': sp, 'end': ep,
-                            'mid': mp, 'center': center, 'radius': radius,
-                        })
-                if len(vertices) >= 3:
-                    polygons.append(LayerPolygon(
-                        vertices=vertices, layer=layer,
-                        segments=segments if segments else []))
-
-        # 2. Extract rectangles (gr_rect) and convert to polygons
-        #    Rounded rectangles (with radius) are deferred to step 4
-        #    so their arc metadata is preserved.
-        for rect in self.root.find_all('gr_rect'):
-            layer_expr = rect['layer']
-            if not layer_expr or layer_expr.get_string(0) != layer:
-                continue
-
-            radius_expr = rect['radius']
-            if radius_expr and radius_expr.get_float(0) > 0:
-                continue  # handled in step 4 with arc segments
-
-            start = rect['start']
-            end = rect['end']
-            if start and end:
-                x1, y1 = start.get_float(0), start.get_float(1)
-                x2, y2 = end.get_float(0), end.get_float(1)
-                vertices = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
-                polygons.append(LayerPolygon(vertices=vertices, layer=layer))
-
-        # 3. Extract circles (gr_circle) and convert to polygon approximations
-        import math
-        for circle in self.root.find_all('gr_circle'):
-            layer_expr = circle['layer']
-            if not layer_expr or layer_expr.get_string(0) != layer:
-                continue
-
-            center = circle['center']
-            end = circle['end']
-            if center and end:
-                cx = center.get_float(0)
-                cy = center.get_float(1)
-                ex = end.get_float(0)
-                ey = end.get_float(1)
-                radius = math.sqrt((ex - cx) ** 2 + (ey - cy) ** 2)
-
-                if radius > 0:
-                    # Adaptive sagitta: N segments such that each chord
-                    # deflects from the circle by at most RENDER_ARC_SAGITTA_MM.
-                    # θ = 2·acos(1 - s/r) per segment over a full 2π.
-                    if RENDER_ARC_SAGITTA_MM < radius:
-                        theta = 2.0 * math.acos(1.0 - RENDER_ARC_SAGITTA_MM / radius)
-                        num_segments = max(8, int(math.ceil(2.0 * math.pi / theta)))
-                    else:
-                        num_segments = 8
-                    vertices = []
-                    for i in range(num_segments):
-                        angle = 2 * math.pi * i / num_segments
-                        x = cx + radius * math.cos(angle)
-                        y = cy + radius * math.sin(angle)
-                        vertices.append((x, y))
-                    polygons.append(LayerPolygon(vertices=vertices, layer=layer))
-
-        # 4. Extract connected line/arc segments and form closed polygons
-        #    Preserve arc metadata (center, radius, mid) for exact STEP export.
-        raw_segments = []  # list of dicts with type/start/end/mid/center/radius
-
-        for line in self.root.find_all('gr_line'):
-            layer_expr = line['layer']
-            if not layer_expr or layer_expr.get_string(0) != layer:
-                continue
-
-            start = line['start']
-            end = line['end']
-            if start and end:
-                raw_segments.append({
-                    'type': 'line',
-                    'start': (start.get_float(0), start.get_float(1)),
-                    'end': (end.get_float(0), end.get_float(1)),
-                })
-
-        for arc in self.root.find_all('gr_arc'):
-            layer_expr = arc['layer']
-            if not layer_expr or layer_expr.get_string(0) != layer:
-                continue
-
-            start = arc['start']
-            mid = arc['mid']
-            end = arc['end']
-            if start and end:
-                start_pt = (start.get_float(0), start.get_float(1))
-                end_pt = (end.get_float(0), end.get_float(1))
-                mid_pt = (mid.get_float(0), mid.get_float(1)) if mid else None
-
-                center = None
-                radius = 0.0
-                if mid_pt:
-                    ax, ay = start_pt
-                    bx, by = mid_pt
-                    cx, cy = end_pt
-                    d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
-                    if abs(d) > 1e-10:
-                        ux = ((ax*ax + ay*ay) * (by - cy) + (bx*bx + by*by) * (cy - ay) + (cx*cx + cy*cy) * (ay - by)) / d
-                        uy = ((ax*ax + ay*ay) * (cx - bx) + (bx*bx + by*by) * (ax - cx) + (cx*cx + cy*cy) * (bx - ax)) / d
-                        center = (ux, uy)
-                        radius = math.sqrt((ax - ux)**2 + (ay - uy)**2)
-
-                raw_segments.append({
-                    'type': 'arc',
-                    'start': start_pt,
-                    'end': end_pt,
-                    'mid': mid_pt,
-                    'center': center,
-                    'radius': radius,
-                })
-
-        # Only handle rounded gr_rect here (sharp ones already handled in step 2)
-        for rect in self.root.find_all('gr_rect'):
-            layer_expr = rect['layer']
-            if not layer_expr or layer_expr.get_string(0) != layer:
-                continue
-
-            radius_expr = rect['radius']
-            r = radius_expr.get_float(0) if radius_expr else 0.0
-            if r <= 0:
-                continue  # sharp rects already handled in step 2
-
-            start = rect['start']
-            end = rect['end']
-            if not (start and end):
-                continue
-
-            x1, y1 = start.get_float(0), start.get_float(1)
-            x2, y2 = end.get_float(0), end.get_float(1)
-            if x1 > x2:
-                x1, x2 = x2, x1
-            if y1 > y2:
-                y1, y2 = y2, y1
-
-            # Rounded rectangle: 4 lines + 4 quarter-circle arcs
-            r = min(r, (x2 - x1) / 2, (y2 - y1) / 2)
-
-            # Bottom edge
-            raw_segments.append({'type': 'line',
-                'start': (x1 + r, y1), 'end': (x2 - r, y1)})
-            # BR corner arc (center at x2-r, y1+r)
-            raw_segments.append({'type': 'arc',
-                'start': (x2 - r, y1), 'end': (x2, y1 + r),
-                'mid': (x2 - r + r * math.cos(-math.pi/4),
-                        y1 + r + r * math.sin(-math.pi/4)),
-                'center': (x2 - r, y1 + r), 'radius': r})
-            # Right edge
-            raw_segments.append({'type': 'line',
-                'start': (x2, y1 + r), 'end': (x2, y2 - r)})
-            # TR corner arc
-            raw_segments.append({'type': 'arc',
-                'start': (x2, y2 - r), 'end': (x2 - r, y2),
-                'mid': (x2 - r + r * math.cos(math.pi/4),
-                        y2 - r + r * math.sin(math.pi/4)),
-                'center': (x2 - r, y2 - r), 'radius': r})
-            # Top edge
-            raw_segments.append({'type': 'line',
-                'start': (x2 - r, y2), 'end': (x1 + r, y2)})
-            # TL corner arc
-            raw_segments.append({'type': 'arc',
-                'start': (x1 + r, y2), 'end': (x1, y2 - r),
-                'mid': (x1 + r + r * math.cos(3 * math.pi/4),
-                        y2 - r + r * math.sin(3 * math.pi/4)),
-                'center': (x1 + r, y2 - r), 'radius': r})
-            # Left edge
-            raw_segments.append({'type': 'line',
-                'start': (x1, y2 - r), 'end': (x1, y1 + r)})
-            # BL corner arc
-            raw_segments.append({'type': 'arc',
-                'start': (x1, y1 + r), 'end': (x1 + r, y1),
-                'mid': (x1 + r + r * math.cos(5 * math.pi/4),
-                        y1 + r + r * math.sin(5 * math.pi/4)),
-                'center': (x1 + r, y1 + r), 'radius': r})
-
-        if raw_segments:
-            if hasattr(self, '_order_segments_with_arcs'):
-                ordered = self._order_segments_with_arcs(raw_segments)
-                for seg_list in ordered:
-                    # Build a vertex list that includes intermediate samples
-                    # along each arc, so rendering shows the curvature. The
-                    # structural seg_list (with arc center/radius/mid) is kept
-                    # on the polygon for STEP export.
-                    verts = []
-                    for s in seg_list:
-                        verts.append(s['start'])
-                        if s['type'] == 'arc' and s.get('mid'):
-                            arc_verts = self._arc_to_vertices(
-                                s, max_sagitta=RENDER_ARC_SAGITTA_MM
-                            )
-                            verts.extend(arc_verts[1:-1])
-                    if len(verts) >= 3:
-                        polygons.append(LayerPolygon(
-                            vertices=verts, layer=layer, segments=seg_list))
-            else:
-                # Fallback: linearize arcs and use plain ordering
-                lin_segs = []
-                for s in raw_segments:
-                    if s['type'] == 'arc' and s.get('mid'):
-                        lin_segs.extend(self._linearize_arc(
-                            s['start'], s['mid'], s['end'],
-                            max_sagitta=RENDER_ARC_SAGITTA_MM))
-                    else:
-                        lin_segs.append((s['start'], s['end']))
-                for vertices in self._order_segments(lin_segs):
-                    if len(vertices) >= 3:
-                        polygons.append(LayerPolygon(
-                            vertices=vertices, layer=layer))
-
-        self._layer_polygons_cache[layer] = polygons
-        return polygons
-
-    def get_layer_polygon_vertices(self, layer: str) -> list[list[tuple[float, float]]]:
-        """
-        Get polygon vertices from a layer as simple lists.
-
-        Convenience method that returns just the vertex lists without LayerPolygon wrapper.
-
-        Args:
-            layer: Layer name (e.g., 'User.2')
-
-        Returns:
-            List of vertex lists, each representing a closed polygon
-        """
-        return [poly.vertices for poly in self.get_layer_polygons(layer)]
+        if layer not in self._layer_polygons_cache:
+            shapes = read_layer_shapes(self.root, layer)
+            polygons = [
+                LayerPolygon(vertices=contour_vertices(c), layer=layer,
+                             segments=c if has_arcs(c) else [])
+                for c in shapes.polygons
+            ]
+            polygons += [LayerPolygon(vertices=circle_points(*c), layer=layer)
+                         for c in shapes.circles if c[2] > 0]
+            polygons += [LayerPolygon(vertices=contour_vertices(c), layer=layer, segments=c)
+                         for c in shapes.chained]
+            self._layer_polygons_cache[layer] = [p for p in polygons if len(p.vertices) >= 3]
+        return self._layer_polygons_cache[layer]
