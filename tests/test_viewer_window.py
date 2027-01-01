@@ -204,7 +204,8 @@ def test_no_control_is_clipped_or_covered(app, open_viewer, test_data_dir, page)
 
     checked, clipped, covered = 0, [], []
     for panel in panels(frame):
-        controls = [c for c in panel.GetChildren() if c.IsShown()]
+        # On macOS the scroll bar of a panel is one of its children, beside the scrolled area
+        controls = [c for c in panel.GetChildren() if c.IsShown() and not isinstance(c, wx.ScrollBar)]
         scrolls = isinstance(panel, wx.ScrolledWindow)
         for i, c in enumerate(controls):
             checked += 1
