@@ -56,6 +56,7 @@ try:
         _resolve_model_path_for_step, _compute_component_placement,
     )
     from .stiffener import extract_stiffeners
+    from .polygon_ops import signed_area
     from .step_writer import _normalize, _cross, _sub, _add, _scale, _dot
 except ImportError:
     from bend_transform import (
@@ -71,6 +72,7 @@ except ImportError:
         _resolve_model_path_for_step, _compute_component_placement,
     )
     from stiffener import extract_stiffeners
+    from polygon_ops import signed_area
     from step_writer import _normalize, _cross, _sub, _add, _scale, _dot
 
 
@@ -1572,28 +1574,30 @@ def _build_bend_skin_faces(region, recipe_defs, thickness, original_segments,
                            edge_freq=None):
     """Build skin faces for a bend region.
 
-    **Hybrid approach:**
-
-    * If the bend zone has no arc edges: use the exact profile-revolve
-      method (``_build_bend_skin_faces_revolve``).  This produces perfect
-      cylindrical/toroidal surfaces with zero gap at flat–bend boundaries.
-
-    * If arcs cross the bend zone: use a B-spline surface sampled via
-      ``transform_point`` (``_build_bend_skin_faces_bspline``).  This
-      follows arc curvature correctly but may have a tiny gap (~0.02 mm)
-      at the boundary due to grid interpolation.
+    Straight-sided rectangular regions are revolved, which gives exact
+    cylinders. Any other region (arcs, slanted edges, notches) follows its
+    outline with a B-spline surface, because a revolved profile would fill
+    the region's whole bounding rectangle.
     """
-    # Check if the region outline has arcs
-    tagged = (_recover_arcs(region.outline, original_segments)
-              if original_segments else [])
-    has_arcs = any(t.type == "arc" for t in tagged)
-
-    if has_arcs:
-        return _build_bend_skin_faces_bspline(
-            region, recipe_defs, thickness, original_segments, edge_freq)
-    else:
+    if _is_fold_aligned_rectangle(region, recipe_defs):
         return _build_bend_skin_faces_revolve(
             region, recipe_defs, thickness, original_segments)
+    return _build_bend_skin_faces_bspline(
+        region, recipe_defs, thickness, original_segments, edge_freq)
+
+
+def _is_fold_aligned_rectangle(region, recipe_defs, tolerance=1e-4):
+    """True when the region is a rectangle with sides along and across its fold."""
+    fold = next((entry[0] for entry in reversed(recipe_defs)
+                 if entry[1] == "IN_ZONE"), None)
+    if fold is None:
+        return False
+    local = [((x - fold.center[0]) * fold.axis[0] + (y - fold.center[1]) * fold.axis[1],
+              (x - fold.center[0]) * fold.perp[0] + (y - fold.center[1]) * fold.perp[1])
+             for x, y in region.outline]
+    along, across = [p[0] for p in local], [p[1] for p in local]
+    box_area = (max(along) - min(along)) * (max(across) - min(across))
+    return abs(abs(signed_area(local)) - box_area) <= tolerance * max(box_area, tolerance)
 
 
 def _build_bend_skin_faces_revolve(region, recipe_defs, thickness,
@@ -2136,7 +2140,8 @@ def _sew_to_solid(faces, tolerance=1e-4):
         shells.append(TopoDS.Shell_s(explorer.Current()))
         explorer.Next()
 
-    if not shells:
+    # An open shell is not a solid, even though OCC will happily wrap it in one
+    if not shells or not all(BRep_Tool.IsClosed_s(shell) for shell in shells):
         return None
 
     maker = BRepBuilderAPI_MakeSolid()
