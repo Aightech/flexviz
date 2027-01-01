@@ -176,6 +176,11 @@ def segments_intersect(p1: Point, p2: Point, p3: Point, p4: Point, touching: boo
     Args:
         touching: Also count segments that only touch or overlap along a line
     """
+    # Most pairs are far apart, which is much quicker to see from their extents
+    for axis in (0, 1):
+        a, b, c, d = p1[axis], p2[axis], p3[axis], p4[axis]
+        if (a if a > b else b) + 2e-9 < (c if c < d else d) or (c if c > d else d) + 2e-9 < (a if a < b else b):
+            return False
     d1, d2 = cross_product_2d(p3, p4, p1), cross_product_2d(p3, p4, p2)
     d3, d4 = cross_product_2d(p1, p2, p3), cross_product_2d(p1, p2, p4)
     if min(d1, d2) < 0 < max(d1, d2) and min(d3, d4) < 0 < max(d3, d4):

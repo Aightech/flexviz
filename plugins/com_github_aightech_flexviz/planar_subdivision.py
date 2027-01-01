@@ -160,6 +160,7 @@ class PlanarSubdivision:
         self.vertices: list[Point] = []
         self.vertex_to_idx: dict[tuple[float, float], int] = {}
         self.edges: list[tuple[int, int]] = []
+        self._known_edges: set[tuple[int, int]] = set()  # with the lower index first
         self.vertex_edges: dict[int, list[tuple[float, int, str]]] = {}
         self.regions: list[Polygon] = []
 
@@ -180,8 +181,8 @@ class PlanarSubdivision:
             return
         # Avoid duplicate edges
         edge = (min(start_idx, end_idx), max(start_idx, end_idx))
-        existing = [(min(e[0], e[1]), max(e[0], e[1])) for e in self.edges]
-        if edge not in existing:
+        if edge not in self._known_edges:
+            self._known_edges.add(edge)
             self.edges.append((start_idx, end_idx))
 
     def _collect_polygon_edges(

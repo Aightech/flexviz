@@ -366,54 +366,40 @@ def _point_along_lines(point: tuple, line1: GraphicLine, line2: GraphicLine) -> 
     return (min_proj - margin) <= proj <= (max_proj + margin)
 
 
+def similar_parallel_pairs(lines: list[GraphicLine]) -> list[tuple[GraphicLine, GraphicLine, float]]:
+    """All pairs of parallel lines with a similar length, and their distance."""
+    lengths = [_line_length(line) for line in lines]
+    pairs = []
+    for i, line1 in enumerate(lines):
+        for j in range(i + 1, len(lines)):
+            shorter, longer = sorted((lengths[i], lengths[j]))
+            if shorter < 1e-6 or shorter / longer < 0.5 or not _lines_parallel(line1, lines[j]):
+                continue
+            pairs.append((line1, lines[j], _distance_between_parallel_lines(line1, lines[j])))
+    return pairs
+
+
 def find_containing_line_pair(
     point: tuple,
-    lines: list[GraphicLine]
+    pairs: list[tuple[GraphicLine, GraphicLine, float]]
 ) -> Optional[tuple[GraphicLine, GraphicLine]]:
     """
-    Find the pair of parallel lines that contains the given point.
+    Find the pair of parallel lines around a point.
 
-    Returns the pair where:
-    - Lines are parallel
-    - Point is between the two lines
-    - Point is within the length span of the lines
-    - If multiple pairs match, returns the one with smallest line distance
+    Args:
+        pairs: Result of similar_parallel_pairs()
+
+    Returns:
+        The pair that has the point between its lines and within their length.
+        If several pairs match, the one with the smallest distance.
     """
     best_pair = None
     best_distance = float('inf')
-
-    for i, line1 in enumerate(lines):
-        for j, line2 in enumerate(lines):
-            if j <= i:
-                continue
-
-            # Check parallelism
-            if not _lines_parallel(line1, line2):
-                continue
-
-            # Check similar length
-            len1 = _line_length(line1)
-            len2 = _line_length(line2)
-            if len1 < 1e-6 or len2 < 1e-6:
-                continue
-            length_ratio = min(len1, len2) / max(len1, len2)
-            if length_ratio < 0.5:
-                continue
-
-            # Check if point is between the lines
-            if not _point_between_parallel_lines(point, line1, line2):
-                continue
-
-            # Check if point is along the lines (within their span)
-            if not _point_along_lines(point, line1, line2):
-                continue
-
-            # This pair contains the point - check if it's the closest
-            distance = _distance_between_parallel_lines(line1, line2)
-            if distance < best_distance:
-                best_pair = (line1, line2)
-                best_distance = distance
-
+    for line1, line2, distance in pairs:
+        if (distance < best_distance
+                and _point_between_parallel_lines(point, line1, line2)
+                and _point_along_lines(point, line1, line2)):
+            best_pair, best_distance = (line1, line2), distance
     return best_pair
 
 
@@ -614,8 +600,7 @@ def detect_fold_markers(pcb: KiCadPCB, layer: str = FOLD_MARKER_LAYER) -> list[F
     except Exception:
         variables = {}
 
-    # Track which lines have been used
-    used_lines = set()
+    pairs = similar_parallel_pairs(lines)
     markers = []
 
     # For each dimension, find the containing line pair
@@ -623,23 +608,16 @@ def detect_fold_markers(pcb: KiCadPCB, layer: str = FOLD_MARKER_LAYER) -> list[F
         # Use dimension start point as anchor
         dim_start = (dim.start_x, dim.start_y)
 
-        # Filter out already-used lines
-        available_lines = [l for i, l in enumerate(lines) if i not in used_lines]
-        if len(available_lines) < 2:
-            break
-
         # Find the line pair containing this dimension's start
-        pair = find_containing_line_pair(dim_start, available_lines)
+        pair = find_containing_line_pair(dim_start, pairs)
 
         if pair is None:
             continue
 
         line_a, line_b = pair
 
-        # Mark these lines as used
-        for i, l in enumerate(lines):
-            if l is line_a or l is line_b:
-                used_lines.add(i)
+        # Each line belongs to one marker only
+        pairs = [p for p in pairs if not any(line is used for line in p[:2] for used in pair)]
 
         # Parse angle from dimension (with variable support)
         angle, label = _parse_angle_from_text(dim.text, variables)

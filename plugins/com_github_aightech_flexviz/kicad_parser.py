@@ -8,6 +8,7 @@ that can be queried for board data.
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Union, Iterator, Optional
+import gc
 import math
 import re
 
@@ -176,10 +177,59 @@ def parse_sexpr(tokenizer: SExprTokenizer) -> SExpr:
     return SExpr(name, children)
 
 
+_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[()]|[^\s()]+')
+
+
 def parse_kicad_pcb(text: str) -> SExpr:
-    """Parse a .kicad_pcb file content into S-expression tree."""
-    tokenizer = SExprTokenizer(text)
-    return parse_sexpr(tokenizer)
+    """Parse a .kicad_pcb file content into S-expression tree.
+
+    Gives the same tree as parse_sexpr, in one pass, because boards have
+    hundreds of thousands of tokens.
+    """
+    # Looking for garbage while hundreds of thousands of nodes are made takes
+    # a third of the time, and there is none
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        return _parse_tokens(_TOKENS.findall(text))
+    finally:
+        if collecting:
+            gc.enable()
+
+
+def _parse_tokens(tokens: list) -> SExpr:
+    top = SExpr("")
+    parents, children = [], top.children
+    name_follows = False
+    for token in tokens:
+        if token == "(":
+            if name_follows:  # a list without a name
+                name_follows = False
+            node = SExpr("")
+            children.append(node)
+            parents.append(children)
+            children = node.children
+            name_follows = True
+            continue
+        if token == ")":
+            if name_follows or not parents:
+                raise ValueError("Unexpected closing parenthesis")
+            children = parents.pop()
+            if not parents:
+                return top.children[0]
+            continue
+        if not parents:
+            raise ValueError(f"Expected an opening parenthesis, got: {token}")
+        if token[0] == '"' and token[-1] == '"' and len(token) > 1:
+            token = token[1:-1]
+            if "\\" in token:
+                token = token.replace('\\"', '"').replace("\\\\", "\\")
+        if name_follows:
+            node.name = token
+            name_follows = False
+        else:
+            children.append(token)
+    raise ValueError("Unexpected end of input, missing closing paren")
 
 
 def load_kicad_pcb(filepath: Union[str, Path]) -> SExpr:
