@@ -1,6 +1,5 @@
 """Works out which folds move each region, and in what order."""
 
-
 from __future__ import annotations
 from typing import Optional
 

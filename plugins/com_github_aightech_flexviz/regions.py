@@ -1,6 +1,5 @@
 """A flat or bent region of the board, and fast lookup of the region at a point."""
 
-
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional

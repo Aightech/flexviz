@@ -5,6 +5,11 @@ All notable changes to KiCad Flex Viewer will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- The OCP exporter works with `build123d` 0.13 and later
+
 ## [1.3.0] - 2027-01-01
 
 Preview for KiCad 11, which no longer loads the earlier kind of plugin. Same features as 1.2.0.

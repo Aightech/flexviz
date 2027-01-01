@@ -3,30 +3,36 @@
 import math
 
 from build123d import Edge, Wire, Face, Solid, Vector
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
-from OCP.gp import gp_Ax1, gp_Pnt, gp_Dir, gp_Vec
+
+try:
+    from .ocp_compat import (
+        BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire,
+        BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol, GeomAPI_PointsToBSpline, gp_Ax1, gp_Dir,
+        gp_Pnt, gp_Vec, PointArray1,
+    )
+except ImportError:
+    from ocp_compat import (
+        BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire,
+        BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol, GeomAPI_PointsToBSpline, gp_Ax1, gp_Dir,
+        gp_Pnt, gp_Vec, PointArray1,
+    )
 
 try:
     from .bend_transform import (
         transform_point, _rotation_matrix_around_axis, _apply_rotation, _multiply_matrices,
     )
     from .planar_subdivision import find_containing_region
-    from .step_export import (
-        _recover_arcs, _compute_region_normal, _recipe_with_fold_defs, TaggedEdge,
-        _snap_to_plane,
-    )
-    from .step_writer import _normalize, _cross, _sub, _add, _scale, _dot
+    from .outline_arcs import _recover_arcs, TaggedEdge
+    from .step_regions import _compute_region_normal, _recipe_with_fold_defs, _snap_to_plane
+    from .vectors import _normalize, _cross, _sub, _add, _scale, _dot
 except ImportError:
     from bend_transform import (
         transform_point, _rotation_matrix_around_axis, _apply_rotation, _multiply_matrices,
     )
     from planar_subdivision import find_containing_region
-    from step_export import (
-        _recover_arcs, _compute_region_normal, _recipe_with_fold_defs, TaggedEdge,
-        _snap_to_plane,
-    )
-    from step_writer import _normalize, _cross, _sub, _add, _scale, _dot
+    from outline_arcs import _recover_arcs, TaggedEdge
+    from step_regions import _compute_region_normal, _recipe_with_fold_defs, _snap_to_plane
+    from vectors import _normalize, _cross, _sub, _add, _scale, _dot
 
 
 # =====================================================================
@@ -201,10 +207,7 @@ def _arc_edge_3d(te, transform_fn, normal, start_3d=None, end_3d=None):
     snapped = _snap_to_plane(pts_3d, n)
 
     try:
-        from OCP.GeomAPI import GeomAPI_PointsToBSpline
-        from OCP.TColgp import TColgp_Array1OfPnt
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
-        arr = TColgp_Array1OfPnt(1, len(snapped))
+        arr = PointArray1(1, len(snapped))
         for k, pt in enumerate(snapped):
             arr.SetValue(k + 1, gp_Pnt(pt[0], pt[1], pt[2]))
         bsp = GeomAPI_PointsToBSpline(arr, 3, 8)
@@ -302,7 +305,6 @@ def _make_circle_wire_3d(center_2d, radius, recipe, normal):
     transformed 3D plane.
     """
     n = _normalize(normal)
-    c3 = transform_point(center_2d, recipe)
     # Two points on the circle (along a direction in the plane)
     p_east_2d = (center_2d[0] + radius, center_2d[1])
     p_west_2d = (center_2d[0] - radius, center_2d[1])
@@ -584,7 +586,6 @@ def _profile_with_arcs(region, fold_def, original_segments, recipe_defs,
         pe = dx * fold_def.perp[0] + dy * fold_def.perp[1]
         verts_ap.append((al, pe))
 
-    hw = fold_def.zone_width / 2
 
     # Classify outline edges as "along inner", "along outer", or "perp boundary"
     # Inner boundary: edges near perp_min; Outer boundary: edges near perp_max
@@ -874,7 +875,6 @@ def _make_3d_wire_xform(tagged_edges, transform_fn, normal):
 
 def _make_polygon_wire(transform_fn, verts_2d, normal):
     """Build a 3D polygon wire from 2D vertices — straight edges only."""
-    n = _normalize(normal)
     pts_3d = [transform_fn(v) for v in verts_2d]
     nv = len(pts_3d)
     if nv < 3:

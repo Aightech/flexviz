@@ -20,17 +20,14 @@ try:
         precompute_board_mesh,
         transform_board_mesh,
     )
-    from .trace_mesh import (                                         # noqa: F401
-        _compute_fold_crossing_t_values,
-        _dot3,
-        create_trace_mesh,
-        precompute_trace_mesh,
+    from .trace_mesh import (
+        _compute_fold_crossing_t_values, _dot3, create_trace_mesh, precompute_trace_mesh,
         transform_trace_mesh,
-        create_pad_mesh,
-        create_component_mesh,
-        create_stiffener_mesh,
-        create_component_3d_model_mesh,
     )
+    from .component_mesh import (
+        create_pad_mesh, create_component_mesh, create_component_3d_model_mesh,
+    )
+    from .stiffener_mesh import create_stiffener_mesh
     from .mesh_types import PrecomputedLayerData
 except ImportError:
     from triangulation import triangulate_polygon
@@ -40,17 +37,14 @@ except ImportError:
         precompute_board_mesh,
         transform_board_mesh,
     )
-    from trace_mesh import (                                          # noqa: F401
-        _compute_fold_crossing_t_values,
-        _dot3,
-        create_trace_mesh,
-        precompute_trace_mesh,
+    from trace_mesh import (
+        _compute_fold_crossing_t_values, _dot3, create_trace_mesh, precompute_trace_mesh,
         transform_trace_mesh,
-        create_pad_mesh,
-        create_component_mesh,
-        create_stiffener_mesh,
-        create_component_3d_model_mesh,
     )
+    from component_mesh import (
+        create_pad_mesh, create_component_mesh, create_component_3d_model_mesh,
+    )
+    from stiffener_mesh import create_stiffener_mesh
     from mesh_types import PrecomputedLayerData
 
 # Re-export polygon_ops symbols that were previously importable via mesh
