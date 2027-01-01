@@ -17,26 +17,26 @@ In KiCad, open **Plugin and Content Manager**, click **Install from File...**, s
 
 ### KiCad 7 to 10
 
-The viewer needs PyOpenGL in the Python that KiCad uses. Run one command, then restart KiCad.
+The viewer needs PyOpenGL and numpy in the Python that KiCad uses. Run one command, then restart KiCad.
 
 **Windows** (in Command Prompt, run as Administrator; change `10.0` to your version):
 
 ```cmd
-"C:\Program Files\KiCad\10.0\bin\python.exe" -m pip install PyOpenGL
+"C:\Program Files\KiCad\10.0\bin\python.exe" -m pip install PyOpenGL numpy
 ```
 
 **macOS:**
 
 ```bash
-/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 -m pip install PyOpenGL
+/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 -m pip install PyOpenGL numpy
 ```
 
 **Linux:**
 
 ```bash
-sudo apt install python3-opengl      # Debian, Ubuntu
-sudo dnf install python3-pyopengl    # Fedora
-sudo pacman -S python-opengl         # Arch
+sudo apt install python3-opengl python3-numpy      # Debian, Ubuntu
+sudo dnf install python3-pyopengl python3-numpy    # Fedora
+sudo pacman -S python-opengl python-numpy          # Arch
 ```
 
 ### KiCad 11
@@ -58,7 +58,7 @@ The PCB Editor toolbar should show two new buttons, **Create Fold** and **Open F
 
 ## Problems
 
-**"OpenGL is not available"**: PyOpenGL is missing, or was installed into a different Python. The message shows the path of the Python that KiCad uses. Run that one with `-m pip install PyOpenGL`.
+**"Missing packages"**: PyOpenGL or numpy is missing, or was installed into a different Python. The message shows the command to run for the Python that KiCad uses.
 
 **The buttons are missing**: on KiCad 7 to 10, look for `flex_viewer_error.log` in the plugin's folder. On KiCad 11, check that the API is turned on and look at the plugin list in **Preferences > Plugins**.
 

@@ -36,9 +36,9 @@ Click **Open Fold Viewer**. Unsaved changes in KiCad are included, and your boar
 | Move | Middle drag |
 | Zoom | Scroll wheel |
 
-**Fold Angles** lets you try other angles from -360° to 360°. This does not change the board. **Refresh** keeps the angles you are trying out, except for folds whose angle you changed in KiCad. The dot beside each fold is green when it is fine, yellow for a warning and red for an error. Point at it to see why.
+**Fold Angles** lets you try other angles from -360° to 360°. The view follows while you turn the control. This does not change the board. **Refresh** keeps the angles you are trying out, except for folds whose angle you changed in KiCad. The dot beside each fold is green when it is fine, yellow for a warning and red for an error. Point at it to see why.
 
-**Display Options** turns traces, pads, component boxes, stiffeners and 3D models on and off. 3D models can take a while to load.
+**Display Options** turns traces, pads, component boxes, stiffeners and 3D models on and off. 3D models load the first time you show them, and much faster the next time. Models that KiCad has never shown are converted with KiCad itself. Parts that sit on a bend are drawn rigid.
 
 **Bend quality** is the number of flat strips used to draw each bend.
 
@@ -75,6 +75,6 @@ The **Validation** panel lists bends tighter than 6 times the board thickness, f
 
 **"No fold markers found"**: check that **Marker layer** is the layer you drew on, and that each fold still has both dotted lines and its angle label.
 
-**The viewer is slow**: turn off 3D models and component boxes, or lower the bend quality.
+**The viewer is slow**: turn off 3D models, or lower the bend quality. If it is still slow, [open an issue](https://github.com/Aightech/flexviz/issues) with the output of `python3 scripts/profile_viewer_load.py <your board>`.
 
 **Something else**: [open an issue](https://github.com/Aightech/flexviz/issues), if possible with a small board that shows the problem.

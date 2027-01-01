@@ -12,13 +12,16 @@ import pytest
 if not os.environ.get("FLEXVIZ_GUI_TESTS"):
     pytest.skip("set FLEXVIZ_GUI_TESTS=1 to run window tests", allow_module_level=True)
 
+import numpy as np
 import wx
+from OpenGL import GL
 
 import viewer
 from config import FlexConfig
 from geometry import extract_geometry
 from kicad_parser import KiCadPCB
 from markers import detect_fold_markers
+from model_files import add_model
 
 
 @pytest.fixture(scope="module")
@@ -74,8 +77,20 @@ def click(checkbox, value):
 
 
 def vertices(frame, layer):
+    """Folded corners of a layer."""
     entry = frame.canvas._layers.get(layer)
-    return list(entry["mesh"].vertices) if entry and entry["mesh"] else []
+    return entry["mesh"].world(entry["folding"])[0].tolist() if entry else []
+
+
+def picture(frame):
+    """What the 3D view draws, as rows of pixels."""
+    canvas = frame.canvas
+    canvas.draw()
+    width, height = canvas.GetClientSize()
+    GL.glReadBuffer(GL.GL_BACK)
+    GL.glFinish()
+    data = GL.glReadPixels(0, 0, width, height, GL.GL_RGB, GL.GL_UNSIGNED_BYTE)
+    return np.frombuffer(data, np.uint8).reshape(height, width, 3).astype(int)
 
 
 class FakeKiCad:
@@ -182,3 +197,100 @@ def test_no_control_is_clipped_or_covered(open_viewer, test_data_dir):
 
     assert clipped == []
     assert covered == []
+
+
+@pytest.fixture
+def h_shape_viewer(app, open_viewer, test_data_dir):
+    frame = open_viewer((test_data_dir / "h_shape.kicad_pcb").read_text())
+    for box in (frame.cb_traces, frame.cb_pads):
+        click(box, True)
+    return frame
+
+
+def test_the_board_follows_the_angle_control_at_once(h_shape_viewer):
+    """No thread and no new layers: the next picture already shows the new angle."""
+    frame = h_shape_viewer
+    before, shape_before = picture(frame), vertices(frame, "board")
+    drawn = {name: layer["drawn"] for name, layer in frame.canvas._layers.items()}
+
+    frame.on_fold_angle_changed(0, 10)
+
+    assert vertices(frame, "board") != shape_before
+    assert (picture(frame) != before).any()
+    assert {name: layer["drawn"] for name, layer in frame.canvas._layers.items()} == drawn
+
+
+def test_going_back_to_an_angle_gives_the_same_picture(h_shape_viewer):
+    frame = h_shape_viewer
+    angle = frame.fold_markers[0].angle_degrees
+    before = picture(frame)
+    frame.on_fold_angle_changed(0, 10)
+    picture(frame)
+    frame.on_fold_angle_changed(0, angle)
+    assert (picture(frame) == before).all()
+
+
+def test_the_camera_stays_where_the_user_put_it(app, h_shape_viewer):
+    frame = h_shape_viewer
+    frame.canvas.camera_target, frame.canvas.camera_distance = [1, 2, 3], 55
+    frame.on_fold_angle_changed(0, 10)
+    frame.update_mesh()
+    settle(app, frame)
+    assert (frame.canvas.camera_target, frame.canvas.camera_distance) == ([1, 2, 3], 55)
+    frame.on_reset_view(None)
+    assert frame.canvas.camera_target != [1, 2, 3]
+
+
+def test_same_picture_without_graphics_card_buffers(app, h_shape_viewer):
+    frame = h_shape_viewer
+    with_buffers = picture(frame)
+    frame.canvas._use_buffers = False
+    frame.update_mesh()
+    settle(app, frame)
+    frame.canvas._prepare_layers()
+    assert frame.canvas._layers["board"]["drawn"].data.buffer is None
+    assert (picture(frame) == with_buffers).all()
+
+
+def test_wireframe_changes_the_picture(h_shape_viewer):
+    before = picture(h_shape_viewer)
+    click(h_shape_viewer.cb_wireframe, True)
+    assert (picture(h_shape_viewer) != before).any()
+
+
+def test_design_is_checked_after_the_last_angle_change(app, h_shape_viewer):
+    frame = h_shape_viewer
+    checks = []
+    frame.run_validation = lambda stiffeners: checks.append(frame.fold_markers[0].angle_degrees)
+    for angle in range(10, 60, 5):
+        frame.on_fold_angle_changed(0, angle)
+    wx.CallLater(3 * viewer.CHECK_DELAY, app.ExitMainLoop)
+    app.MainLoop()
+    assert checks == [55]
+
+
+def test_models_are_loaded_when_they_are_first_shown(app, open_viewer, tmp_path, monkeypatch):
+    monkeypatch.setenv("KICAD_CACHE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("FLEXVIZ_CACHE_DIR", str(tmp_path / "flexviz"))
+    cache = tmp_path / "home" / "kicad" / "10.0"
+    (cache / "3d").mkdir(parents=True)
+    model = add_model(tmp_path, cache)
+    frame = open_viewer(f"""(kicad_pcb (general (thickness 1)) (layers (0 "F.Cu" signal))
+      (gr_rect (start 0 0) (end 20 10) (layer "Edge.Cuts"))
+      (footprint "a:b" (layer "F.Cu") (at 5 5) (model "{model}" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))))""")
+    assert vertices(frame, "3d_models") == []
+    click(frame.cb_3d_models, True)
+    settle(app, frame)
+    assert np.min(vertices(frame, "3d_models"), axis=0) == pytest.approx((5, 4, 0))
+
+
+@pytest.mark.parametrize("program, python", [("kicad.exe", "python.exe"), ("python.exe", "python.exe")])
+def test_install_command_names_python_and_not_kicad(tmp_path, monkeypatch, program, python):
+    """Inside KiCad, sys.executable can be KiCad's own program."""
+    import gl_canvas
+    for name in ("kicad.exe", "python.exe"):
+        (tmp_path / name).touch()
+    monkeypatch.setattr(gl_canvas.sys, "platform", "win32")
+    monkeypatch.setattr(gl_canvas.sys, "executable", str(tmp_path / program))
+    text = gl_canvas.install_instructions(["PyOpenGL", "numpy"])
+    assert f'"{tmp_path / python}" -m pip install PyOpenGL numpy' in text

@@ -21,7 +21,8 @@ The code must run on Python 3.9, which KiCad ships on macOS. Write `Optional[X]`
 
 | Tests | Need |
 |---|---|
-| `test_viewer_window.py` | wxPython, PyOpenGL, a display, and `FLEXVIZ_GUI_TESTS=1` |
+| `test_viewer_window.py` | wxPython, PyOpenGL, numpy, a display, and `FLEXVIZ_GUI_TESTS=1` |
+| Parts of `test_kicad_models.py` | `kicad-cli` from KiCad 9 or later, and KiCad's 3D library |
 | `test_pcbnew_plugin.py` | KiCad 7 to 10's Python |
 | `test_ipc_plugin.py` | KiCad 11's `kicad-cli`, `kicad-python` and wxPython |
 | `test_step_export_ocp.py` | `pip install -r requirements-optional.txt` |

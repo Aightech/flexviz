@@ -15,9 +15,7 @@ from geometry import (
     ComponentGeometry,
     BoardGeometry,
     extract_geometry,
-    subdivide_polygon,
     offset_polygon,
-    line_segment_to_ribbon,
     pad_to_polygon,
     component_to_box,
 )
@@ -265,41 +263,6 @@ class TestExtractGeometry:
         assert len(geom.components) == 0
 
 
-class TestSubdividePolygon:
-    """Tests for polygon subdivision."""
-
-    def test_subdivide_long_edge(self):
-        """Test subdividing a polygon with long edges."""
-        # Square with 20-unit edges
-        vertices = [(0, 0), (20, 0), (20, 20), (0, 20)]
-        poly = Polygon(vertices)
-
-        # Subdivide with max edge length of 5
-        subdivided = subdivide_polygon(poly, 5.0)
-
-        # Each edge should be split into ~4 segments
-        # Original 4 vertices + 3 new per edge = 16 vertices
-        assert len(subdivided) > 4
-        assert len(subdivided) >= 16
-
-    def test_no_subdivision_needed(self):
-        """Test polygon that doesn't need subdivision."""
-        vertices = [(0, 0), (2, 0), (2, 2), (0, 2)]
-        poly = Polygon(vertices)
-
-        # Max edge length larger than any edge
-        subdivided = subdivide_polygon(poly, 10.0)
-
-        # Should be unchanged
-        assert len(subdivided) == 4
-
-    def test_subdivide_empty(self):
-        """Test subdividing empty polygon."""
-        poly = Polygon([])
-        subdivided = subdivide_polygon(poly, 5.0)
-        assert len(subdivided) == 0
-
-
 class TestOffsetPolygon:
     """Tests for polygon offset."""
 
@@ -326,40 +289,6 @@ class TestOffsetPolygon:
         # Shrunk polygon should be smaller
         assert shrunk.bounding_box.width < poly.bounding_box.width
         assert shrunk.bounding_box.height < poly.bounding_box.height
-
-
-class TestLineSegmentToRibbon:
-    """Tests for line segment to ribbon conversion."""
-
-    def test_horizontal_ribbon(self):
-        """Test converting horizontal segment to ribbon."""
-        seg = LineSegment((0, 0), (10, 0), 2.0)
-        ribbon = line_segment_to_ribbon(seg)
-
-        # Should be 4-vertex polygon
-        assert len(ribbon) == 4
-
-        # Width should be 2 (±1 from centerline)
-        bbox = ribbon.bounding_box
-        assert abs(bbox.height - 2.0) < 0.01
-        assert abs(bbox.width - 10.0) < 0.01
-
-    def test_vertical_ribbon(self):
-        """Test converting vertical segment to ribbon."""
-        seg = LineSegment((0, 0), (0, 10), 2.0)
-        ribbon = line_segment_to_ribbon(seg)
-
-        bbox = ribbon.bounding_box
-        assert abs(bbox.width - 2.0) < 0.01
-        assert abs(bbox.height - 10.0) < 0.01
-
-    def test_degenerate_segment(self):
-        """Test converting zero-length segment."""
-        seg = LineSegment((5, 5), (5, 5), 2.0)
-        ribbon = line_segment_to_ribbon(seg)
-
-        # Should return small square
-        assert len(ribbon) == 4
 
 
 class TestPadToPolygon:

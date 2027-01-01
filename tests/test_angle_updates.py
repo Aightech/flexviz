@@ -1,45 +1,9 @@
-"""Changing a fold angle must be fast and give the same result as a full rebuild."""
+"""Which angle a fold has after a refresh, and the text of a new marker."""
 
 import pytest
 
-import mesh
 from fold_math import compute_fold_marker_geometry
-from geometry import extract_geometry
-from kicad_parser import KiCadPCB
-from markers import angles_after_refresh, detect_fold_markers
-
-
-@pytest.fixture
-def h_shape(test_data_dir):
-    pcb = KiCadPCB.load(test_data_dir / "h_shape.kicad_pcb")
-    return extract_geometry(pcb), detect_fold_markers(pcb)
-
-
-LAYERS = ["board", "traces", "pads", "components"]
-
-
-def test_only_visible_layers_are_rebuilt(h_shape):
-    board, markers = h_shape
-    pre = mesh.precompute_all_layers(board, markers, 4)
-    result = mesh.retransform_all_layers(pre, board, markers, num_bend_subdivisions=4,
-                                         visibility={"board": True, "pads": True})
-    assert set(result) == {"board", "pads"}
-
-
-@pytest.mark.parametrize("layer", LAYERS)
-def test_fast_update_matches_full_rebuild(h_shape, layer):
-    board, markers = h_shape
-    pre = mesh.precompute_all_layers(board, markers, 4)
-    for marker in markers:
-        marker.angle_degrees = 25.0
-
-    fast = mesh.retransform_all_layers(pre, board, markers, num_bend_subdivisions=4,
-                                       visibility={layer: True})[layer]
-    full = mesh.create_board_layer_meshes(board, markers, num_bend_subdivisions=4)[layer]
-
-    assert len(fast.vertices) == len(full.vertices) > 0
-    for a, b in zip(fast.vertices, full.vertices):
-        assert a == pytest.approx(b, abs=1e-6)
+from markers import angles_after_refresh
 
 
 class TestAnglesAfterRefresh:

@@ -17,7 +17,7 @@ if PLUGIN_DIR not in sys.path:
 
 from ipc_common import board_file_path, load_config, require
 
-require("kipy", "wx", "OpenGL")
+require("kipy", "wx", "OpenGL", "numpy")
 
 import wx
 from kipy import KiCad

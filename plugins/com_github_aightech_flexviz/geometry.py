@@ -401,41 +401,6 @@ def extract_geometry(pcb: KiCadPCB) -> BoardGeometry:
     )
 
 
-def subdivide_polygon(polygon: Polygon, max_edge_length: float) -> Polygon:
-    """
-    Subdivide polygon edges that exceed max_edge_length.
-
-    Useful for smoother bending of long edges.
-    """
-    if not polygon.vertices:
-        return polygon
-
-    new_vertices = []
-
-    for i in range(len(polygon.vertices)):
-        v1 = polygon.vertices[i]
-        v2 = polygon.vertices[(i + 1) % len(polygon.vertices)]
-
-        new_vertices.append(v1)
-
-        # Calculate edge length
-        dx = v2[0] - v1[0]
-        dy = v2[1] - v1[1]
-        length = math.sqrt(dx * dx + dy * dy)
-
-        if length > max_edge_length:
-            # Subdivide this edge
-            num_segments = math.ceil(length / max_edge_length)
-            for j in range(1, num_segments):
-                t = j / num_segments
-                new_vertices.append((
-                    v1[0] + t * dx,
-                    v1[1] + t * dy
-                ))
-
-    return Polygon(new_vertices)
-
-
 def offset_polygon(polygon: Polygon, offset: float) -> Polygon:
     """
     Create an offset (parallel) polygon.
@@ -486,41 +451,6 @@ def offset_polygon(polygon: Polygon, offset: float) -> Polygon:
         ))
 
     return Polygon(new_vertices)
-
-
-def line_segment_to_ribbon(segment: LineSegment) -> Polygon:
-    """
-    Convert a line segment with width to a ribbon polygon.
-
-    Returns a 4-vertex polygon representing the trace ribbon.
-    """
-    dx = segment.end[0] - segment.start[0]
-    dy = segment.end[1] - segment.start[1]
-    length = math.sqrt(dx * dx + dy * dy)
-
-    if length < 1e-10:
-        # Degenerate segment, return small square
-        hw = segment.width / 2
-        cx, cy = segment.start
-        return Polygon([
-            (cx - hw, cy - hw),
-            (cx + hw, cy - hw),
-            (cx + hw, cy + hw),
-            (cx - hw, cy + hw)
-        ])
-
-    # Perpendicular unit vector
-    px = -dy / length
-    py = dx / length
-
-    hw = segment.width / 2
-
-    return Polygon([
-        (segment.start[0] + px * hw, segment.start[1] + py * hw),
-        (segment.end[0] + px * hw, segment.end[1] + py * hw),
-        (segment.end[0] - px * hw, segment.end[1] - py * hw),
-        (segment.start[0] - px * hw, segment.start[1] - py * hw)
-    ])
 
 
 def pad_to_polygon(pad: PadGeometry) -> Polygon:
