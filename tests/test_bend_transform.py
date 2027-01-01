@@ -83,7 +83,6 @@ class TestFoldDefinition:
             line_b_end=(45, 30),
             angle_degrees=90.0,
             zone_width=5.0,
-            radius=3.18,
             axis=(0, 1),
             center=(42.5, 15)
         )
@@ -222,7 +221,6 @@ class TestCreateFoldDefinitions:
                 line_b_end=(45, 30),
                 angle_degrees=90.0,
                 zone_width=5.0,
-                radius=3.18,
                 axis=(0, 1),
                 center=(42.5, 15)
             ),
@@ -233,7 +231,6 @@ class TestCreateFoldDefinitions:
                 line_b_end=(85, 30),
                 angle_degrees=-45.0,
                 zone_width=5.0,
-                radius=6.37,
                 axis=(0, 1),
                 center=(82.5, 15)
             )

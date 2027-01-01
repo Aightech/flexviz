@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Named angles: change all folds that share a name, such as `ang1`, with one control. Formulas such as `2*ang1` follow too
+- A slider for each fold
+
 ### Changed
+- New look for the viewer: show and hide from the top bar, folds and settings in tabs, all design problems listed, smoother edges, and the axes in the corner
 - The view follows the angle control at once, also on large boards with 3D models. A board with 38 folds took 11 seconds for each change
 - Boards open faster, and 3D models load in about a second instead of 15
 - 3D models come from KiCad's own cache, in KiCad's colours. STEP models no longer need extra packages. Models that KiCad has not converted yet are converted with `kicad-cli`
@@ -17,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The viewer needs numpy next to PyOpenGL
 
 ### Fixed
+- The design checks ignored angles changed in the viewer
 - A fold at exactly 0 degrees made everything beyond it disappear, in the viewer and in STEP files
 - 3D models with an offset or a rotation were drawn mirrored or in the wrong place
 - The OCP exporter works with `build123d` 0.13 and later

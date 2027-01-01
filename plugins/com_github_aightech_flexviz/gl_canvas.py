@@ -74,6 +74,8 @@ if not missing_packages():
         from gl_layers import FoldedLayer, PlacedModels
         from model_layer import ModelLayer
 
+BACKGROUND_TOP = (0.36, 0.40, 0.46)
+BACKGROUND_BOTTOM = (0.13, 0.15, 0.18)
 LAYER_ORDER = ["board", "traces", "pads", "components", "3d_models", "stiffeners"]
 
 
@@ -86,9 +88,11 @@ class GLCanvas(glcanvas.GLCanvas):
             glcanvas.WX_GL_DOUBLEBUFFER,
             glcanvas.WX_GL_DEPTH_SIZE, 24,
             glcanvas.WX_GL_STENCIL_SIZE, 8,
-            0
         ]
-        super().__init__(parent, attribList=attribs)
+        smooth = [glcanvas.WX_GL_SAMPLE_BUFFERS, 1, glcanvas.WX_GL_SAMPLES, 4]
+        if glcanvas.GLCanvas.IsDisplaySupported(attribs + smooth + [0]):
+            attribs += smooth
+        super().__init__(parent, attribList=attribs + [0])
 
         self.context = glcanvas.GLContext(self)
         self.initialized = False
@@ -147,9 +151,6 @@ class GLCanvas(glcanvas.GLCanvas):
 
         # Disable backface culling - some models have inconsistent winding
         glDisable(GL_CULL_FACE)
-
-        # Background color (dark gray)
-        glClearColor(0.2, 0.2, 0.2, 1.0)
 
         # Enable smooth shading
         glShadeModel(GL_SMOOTH)
@@ -235,16 +236,14 @@ class GLCanvas(glcanvas.GLCanvas):
             self.init_gl()
 
         self._prepare_layers()
-
-        # Clear buffers
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-
         # Set up projection
         width, height = self.GetClientSize()
         if height == 0:
             height = 1
 
         glViewport(0, 0, width, height)
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        self._draw_background()
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
         gluPerspective(45.0, width / height, 0.1, 10000.0)
@@ -275,33 +274,47 @@ class GLCanvas(glcanvas.GLCanvas):
             glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
             glEnable(GL_LIGHTING)
 
-        # Draw axes for reference
-        self.draw_axes()
+        self._draw_axes()
 
-    def draw_axes(self):
-        """Draw coordinate axes."""
+    def _draw_background(self):
+        """Fill the view with a soft gradient."""
+        for matrix in (GL_PROJECTION, GL_MODELVIEW):
+            glMatrixMode(matrix)
+            glLoadIdentity()
         glDisable(GL_LIGHTING)
-        glLineWidth(2.0)
-
-        axis_length = self.camera_distance * 0.1
-
-        glBegin(GL_LINES)
-        # X axis - red
-        glColor3f(1, 0, 0)
-        glVertex3f(0, 0, 0)
-        glVertex3f(axis_length, 0, 0)
-
-        # Y axis - green
-        glColor3f(0, 1, 0)
-        glVertex3f(0, 0, 0)
-        glVertex3f(0, axis_length, 0)
-
-        # Z axis - blue
-        glColor3f(0, 0, 1)
-        glVertex3f(0, 0, 0)
-        glVertex3f(0, 0, axis_length)
+        glDisable(GL_DEPTH_TEST)
+        glBegin(GL_TRIANGLE_STRIP)
+        for y, color in ((-1, BACKGROUND_BOTTOM), (1, BACKGROUND_TOP)):
+            glColor3f(*color)
+            glVertex2f(-1, y)
+            glVertex2f(1, y)
         glEnd()
+        glEnable(GL_DEPTH_TEST)
+        glEnable(GL_LIGHTING)
 
+    def _draw_axes(self):
+        """Show the directions of KiCad's axes in the corner: X red, Y green, Z blue."""
+        size = self.FromDIP(90)
+        glViewport(0, 0, size, size)
+        glMatrixMode(GL_PROJECTION)
+        glLoadIdentity()
+        glOrtho(-1.4, 1.4, -1.4, 1.4, -2, 2)
+        glMatrixMode(GL_MODELVIEW)
+        glLoadIdentity()
+        glRotatef(self.camera_rot_x, 1, 0, 0)
+        glRotatef(self.camera_rot_z, 0, 0, 1)
+        glScalef(1.0, -1.0, 1.0)
+
+        glDisable(GL_LIGHTING)
+        glDisable(GL_DEPTH_TEST)
+        glLineWidth(2.5)
+        glBegin(GL_LINES)
+        for axis, color in enumerate(((0.95, 0.35, 0.35), (0.4, 0.85, 0.4), (0.4, 0.6, 1.0))):
+            glColor3f(*color)
+            glVertex3f(0, 0, 0)
+            glVertex3f(*(1.0 if i == axis else 0.0 for i in range(3)))
+        glEnd()
+        glEnable(GL_DEPTH_TEST)
         glEnable(GL_LIGHTING)
 
     def on_size(self, event):

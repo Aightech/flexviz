@@ -39,7 +39,6 @@ class FoldMarker:
     # Bend parameters
     angle_degrees: float  # Positive = fold toward viewer, negative = away
     zone_width: float  # Distance between lines (arc length)
-    radius: float  # Calculated: zone_width / angle_radians
 
     # Fold axis (unit vector along the fold lines)
     axis: tuple[float, float]
@@ -53,6 +52,12 @@ class FoldMarker:
     @property
     def angle_radians(self) -> float:
         return math.radians(self.angle_degrees)
+
+    @property
+    def radius(self) -> float:
+        """Bend radius for the current angle. Infinite when flat."""
+        angle = abs(self.angle_radians)
+        return self.zone_width / angle if angle > 1e-9 else math.inf
 
     def __repr__(self):
         return (
@@ -209,6 +214,35 @@ def _resolve_angle_expression(text: str, variables: dict[str, float]) -> tuple[O
         return val, display_label
     except Exception:
         return None, display_label
+
+
+def names_in(label: str) -> set[str]:
+    """Names used in an angle expression such as "2*ang - b"."""
+    return set(re.findall(r'\b[a-zA-Z_]\w*\b', label or ""))
+
+
+def angle_from_names(label: str, names: dict[str, float]) -> Optional[float]:
+    """Value of an angle expression, or None when it has none."""
+    return _resolve_angle_expression(label, names)[0]
+
+
+def named_angles(pcb: KiCadPCB, markers: list, layer: str = FOLD_MARKER_LAYER) -> dict[str, float]:
+    """Names that the folds use, with the values given on the board.
+
+    A name without a value on the board counts as 0, as in detect_fold_markers().
+    """
+    values = _scan_variable_assignments(pcb.get_layer_texts(layer))
+    used = set().union(*(names_in(m.angle_label) for m in markers)) if markers else set()
+
+    def natural(name):  # a2 before a10
+        return [(int(part), "") if part.isdigit() else (-1, part) for part in re.split(r'(\d+)', name)]
+    return {name: values.get(name, 0.0) for name in sorted(used, key=natural)}
+
+
+def named_angles_after_refresh(before: dict, shown: dict, now: dict) -> dict:
+    """Like angles_after_refresh(), for named angles: a value edited on the board wins."""
+    return {name: shown[name] if name in shown and before.get(name) == value else value
+            for name, value in now.items()}
 
 
 def _parse_angle_from_text(text: str, variables: dict[str, float] = None) -> tuple[Optional[float], str]:
@@ -513,17 +547,10 @@ def create_fold_marker(
     """
     Create a FoldMarker from two lines and an angle.
 
-    Calculates derived properties like radius, axis, and center.
+    Calculates derived properties like axis and center.
     """
     # Calculate zone width (perpendicular distance between lines)
     zone_width = _distance_between_parallel_lines(line_a, line_b)
-
-    # Calculate radius from zone width and angle
-    angle_rad = math.radians(abs(angle_degrees))
-    if angle_rad > 1e-6:
-        radius = zone_width / angle_rad
-    else:
-        radius = float('inf')  # Flat, no bend
 
     # Calculate axis direction (along the lines)
     dx = line_a.end_x - line_a.start_x
@@ -559,7 +586,6 @@ def create_fold_marker(
         line_b_end=(line_b.end_x, line_b.end_y),
         angle_degrees=angle_degrees,
         zone_width=zone_width,
-        radius=radius,
         axis=axis,
         center=center
     )

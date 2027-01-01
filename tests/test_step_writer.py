@@ -1121,7 +1121,6 @@ class TestArcInBendZoneIntegration:
             line_b_end=(fold_center[0] + hw, 20),
             angle_degrees=angle_deg,
             zone_width=zone_width,
-            radius=radius,
             axis=fold_axis,
             center=fold_center,
         )

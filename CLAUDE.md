@@ -82,7 +82,7 @@ Code must run on Python 3.9 (KiCad on macOS): no `X | None` in annotations. Modu
 
    `model_layer.py` places the 3D models, each shape stored once. `kicad_models.py` reads KiCad's model cache and has `kicad-cli` fill it, and `model_loader.py` is the fallback. `polygon_ops.py` and `triangulation.py` hold the 2D geometry.
 
-6. **viewer.py**: viewer window (`FlexViewerFrame`). It builds the layers in a thread and shows each one when it is ready. `viewer_panel.py` builds its controls and `viewer_export.py` holds the export buttons. `gl_canvas.py` holds the camera and the layers, and `gl_layers.py` draws them with OpenGL 1.5. The viewer needs PyOpenGL and numpy.
+6. **viewer.py**: viewer window (`FlexViewerFrame`). It builds the layers in a thread and shows each one when it is ready. `viewer_panel.py` builds its controls, `angle_row.py` is the control for one fold or one named angle, and `viewer_export.py` holds the export buttons. `gl_canvas.py` holds the camera and the layers, and `gl_layers.py` draws them with OpenGL 1.5. The viewer needs PyOpenGL and numpy.
 
 7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it.
 
