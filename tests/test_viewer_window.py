@@ -453,3 +453,9 @@ def test_errors_are_listed_before_warnings(h_shape_viewer):
     kinds = [line.split(":")[0] for line in h_shape_viewer.validation_details.GetValue().splitlines()]
     assert set(kinds) == {"Error", "Warning"}
     assert kinds == sorted(kinds)
+
+
+def test_window_fits_on_the_screen(h_shape_viewer):
+    screen = wx.Display(0).GetClientArea()
+    size = h_shape_viewer.GetSize()
+    assert size.width <= screen.width and size.height <= screen.height

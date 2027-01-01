@@ -39,7 +39,9 @@ class ControlPanel:
         splitter.SetSashGravity(1.0)  # extra width goes to the 3D view
         width = max(self.FromDIP(780) + sidebar_width, bar.GetBestSize().width)
         self.SetClientSize(width, self.FromDIP(780))
-        self.SetMinClientSize((bar.GetBestSize().width, self.FromDIP(420)))
+        screen = wx.Display(max(0, wx.Display.GetFromWindow(self))).GetClientArea()
+        self.SetSize(min(self.GetSize().width, screen.width), min(self.GetSize().height, screen.height))
+        self.SetMinClientSize((min(bar.GetBestSize().width, screen.width), self.FromDIP(420)))
         self.Layout()
         splitter.SetSashPosition(-sidebar_width)
 
@@ -108,6 +110,8 @@ class ControlPanel:
         self._add_fold_controls()
         self.pages.AddPage(self.fold_panel, "Folds")
         self.pages.AddPage(self._make_settings(self.pages), "Settings")
+        # Bold titles only get their real width once their page has been shown
+        self.pages.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._on_page_changed)
 
         column = wx.BoxSizer(wx.VERTICAL)
         column.Add(self.pages, 1, wx.EXPAND | wx.ALL, self.FromDIP(6))
@@ -120,6 +124,11 @@ class ControlPanel:
         column.Add(self.validation_details, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, self.FromDIP(10))
         sidebar.SetSizer(column)
         return sidebar
+
+    def _on_page_changed(self, event):
+        page = self.pages.GetCurrentPage()
+        wx.CallAfter(lambda: page and page.Layout())
+        event.Skip()
 
     def _add_heading(self, parent, sizer, text, hint=""):
         """Bold title of a group of controls, with an optional explanation in grey."""
