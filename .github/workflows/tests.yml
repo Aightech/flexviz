@@ -63,6 +63,7 @@ jobs:
             xvfb xauth libgl1-mesa-dri python3-wxgtk4.0 python3-opengl \
             python3-numpy python3-matplotlib python3-pytest python3-venv python3-pip x11-utils
           pip3 install --break-system-packages "kicad-python>=0.6.0"
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: xvfb-run -a -s "-screen 0 1280x1024x24" python3 -m pytest tests -rs
 
   kicad-windows:

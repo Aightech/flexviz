@@ -52,11 +52,11 @@ def get_opengl_install_instructions():
 
 To fix this, open Command Prompt as Administrator and run:
 
-    "{python_path}" -m pip install PyOpenGL PyOpenGL_accelerate
+    "{python_path}" -m pip install PyOpenGL
 
 Or if KiCad is installed in the default location:
 
-    "C:\\Program Files\\KiCad\\10.0\\bin\\python.exe" -m pip install PyOpenGL PyOpenGL_accelerate
+    "C:\\Program Files\\KiCad\\10.0\\bin\\python.exe" -m pip install PyOpenGL
 
 Then restart KiCad."""
     elif sys.platform == 'darwin':
