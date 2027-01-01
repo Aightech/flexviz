@@ -17,6 +17,7 @@ jobs:
   python:
     name: Python ${{ matrix.python }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +34,7 @@ jobs:
   step-export:
     name: STEP export with build123d
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,6 +47,7 @@ jobs:
   kicad-linux:
     name: KiCad ${{ matrix.kicad }} on Linux
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +72,7 @@ jobs:
   kicad-windows:
     name: KiCad 10 on Windows
     runs-on: windows-latest
+    timeout-minutes: 15
     env:
       FLEXVIZ_GUI_TESTS: "1"
     steps:
@@ -89,6 +93,7 @@ jobs:
   kicad-macos:
     name: KiCad 10 on macOS
     runs-on: macos-latest
+    timeout-minutes: 15
     env:
       FLEXVIZ_GUI_TESTS: "1"
     steps:
