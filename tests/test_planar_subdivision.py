@@ -331,23 +331,28 @@ class TestTotalAreaConservation:
         total_area = sum(abs(signed_area(r)) for r in valid)
         assert total_area == pytest.approx(original_area)
 
-    @pytest.mark.skip(reason="Hole subtraction in area calculation needs investigation")
-    def test_area_conservation_with_hole(self):
-        """Total area should equal original minus hole area."""
+    @pytest.mark.parametrize("hole", [
+        [(40, 35), (60, 35), (60, 45), (40, 45)],  # inside the bend zone
+        [(40, 60), (60, 60), (60, 70), (40, 70)],  # in a flat part
+        [(40, 25), (60, 25), (60, 35), (40, 35)],  # across one bend line
+        [(40, 20), (60, 20), (60, 60), (40, 60)],  # across both bend lines
+    ])
+    def test_area_conservation_with_hole(self, hole):
+        """No board area is lost or added, wherever the hole is.
+
+        A hole that crosses a bend line becomes part of the region outlines.
+        Any other hole is listed with the region that contains it.
+        """
         outer = [(0, 0), (100, 0), (100, 80), (0, 80)]
-        hole = [(40, 35), (60, 35), (60, 45), (40, 45)]
-
-        original_area = abs(signed_area(outer))  # 8000
-        hole_area = abs(signed_area(hole))  # 200
-        expected_area = original_area - hole_area  # 7800
-
         cutting_lines = create_parallel_cutting_lines(30, 50, (0, 100))
-        subdivision = PlanarSubdivision(outer, [hole], cutting_lines)
-        regions = subdivision.compute()
-        valid = filter_valid_board_regions(regions, outer, [hole])
 
-        total_area = sum(abs(signed_area(r)) for r in valid)
-        assert total_area == pytest.approx(expected_area, rel=0.01)
+        regions = PlanarSubdivision(outer, [hole], cutting_lines).compute()
+        valid = filter_valid_board_regions(regions, outer, [hole])
+        with_holes = associate_holes_with_regions(valid, [hole], cutting_lines)
+
+        area = sum(abs(signed_area(region)) - sum(abs(signed_area(h)) for h in holes)
+                   for region, holes in with_holes)
+        assert area == pytest.approx(8000 - abs(signed_area(hole)))
 
 
 class TestPlanarSubdivisionEdgeCases:
