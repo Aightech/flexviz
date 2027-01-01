@@ -249,7 +249,9 @@ def test_same_picture_without_graphics_card_buffers(app, h_shape_viewer):
     settle(app, frame)
     frame.canvas._prepare_layers()
     assert frame.canvas._layers["board"]["drawn"].data.buffer is None
-    assert (picture(frame) == with_buffers).all()
+    # Some drivers round differently on the two paths, which shows at the edges
+    different = (abs(picture(frame) - with_buffers).max(axis=2) > 8).mean()
+    assert different < 0.002, f"{different:.2%} of the pixels differ"
 
 
 def test_wireframe_changes_the_picture(h_shape_viewer):

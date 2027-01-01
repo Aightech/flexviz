@@ -180,7 +180,7 @@ def test_same_model_is_stored_once(tmp_path, kicad_cache, board):
     assert len(layer.shapes) == 1 and len(layer.placements) == 3
     assert layer.triangle_count == 3
     points, normals = layer.world(folding)
-    assert sorted(map(tuple, points[:3])) == pytest.approx([(10, 9, 0), (10, 10, 0), (11, 10, 0)], abs=1e-5)
+    assert np.array(sorted(map(tuple, points[:3]))) == pytest.approx(np.array([(10, 9, 0), (10, 10, 0), (11, 10, 0)]), abs=1e-5)
     assert normals[0] == pytest.approx((0, 0, 1)) and normals[-1] == pytest.approx((0, 0, -1))
     assert len(merged_mesh([(layer, folding)]).faces) == 3
 

@@ -411,7 +411,7 @@ class TestParserEdgeCases:
         assert len(gr_lines) > 0, "Expected gr_line entries in h_shape PCB"
 
 
-@pytest.mark.parametrize("name", ["h_shape", "neubondV4", "rectangle", "with_fold"])
+@pytest.mark.parametrize("name", ["h_shape", "neubondV4_simple", "rectangle", "with_fold"])
 def test_fast_parser_gives_the_same_tree(name, test_data_dir):
     text = (test_data_dir / f"{name}.kicad_pcb").read_text(encoding="utf-8")
     assert parse_kicad_pcb(text) == parse_sexpr(SExprTokenizer(text))

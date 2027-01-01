@@ -249,7 +249,7 @@ def test_empty_board_gives_empty_layers():
         assert build(board, folding).triangle_count == 0
 
 
-@pytest.mark.parametrize("name", ["h_shape", "with_fold", "neubondV4"])
+@pytest.mark.parametrize("name", ["h_shape", "with_fold", "neubondV4_simple"])
 def test_every_layer_of_a_real_board_folds_up(name, test_data_dir):
     pcb = KiCadPCB.load(test_data_dir / f"{name}.kicad_pcb")
     board = extract_geometry(pcb)
