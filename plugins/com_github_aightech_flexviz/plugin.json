@@ -15,7 +15,7 @@
             "show-button": true,
             "scopes": ["pcb"],
             "entrypoint": "ipc_create_fold.py",
-            "icons-light": ["resources/icon.png"]
+            "icons-light": ["resources/fold_24.png", "resources/fold_48.png"]
         },
         {
             "identifier": "open-viewer",
@@ -24,7 +24,7 @@
             "show-button": true,
             "scopes": ["pcb"],
             "entrypoint": "ipc_open_viewer.py",
-            "icons-light": ["resources/icon.png"]
+            "icons-light": ["resources/viewer_24.png", "resources/viewer_48.png"]
         }
     ]
 }
