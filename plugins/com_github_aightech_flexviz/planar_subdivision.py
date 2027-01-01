@@ -18,9 +18,13 @@ import math
 from typing import Optional
 
 try:
-    from .polygon_ops import signed_area, ensure_ccw, ensure_cw, point_in_polygon, points_equal
+    from .polygon_ops import (
+        cross_product_2d, ensure_ccw, ensure_cw, point_in_polygon, points_equal, segments_intersect, signed_area,
+    )
 except ImportError:
-    from polygon_ops import signed_area, ensure_ccw, ensure_cw, point_in_polygon, points_equal
+    from polygon_ops import (
+        cross_product_2d, ensure_ccw, ensure_cw, point_in_polygon, points_equal, segments_intersect, signed_area,
+    )
 
 
 # Type aliases
@@ -241,6 +245,9 @@ class PlanarSubdivision:
         Only considers intersections within the finite extent defined by
         line_p1 and line_p2. This ensures cutting lines don't extend beyond
         where the actual fold marker lines exist.
+
+        A marker line that stops a little before the board edge is extended to
+        it. Without that cut, the bend would be missing and the board torn.
         """
         # Find all intersections of cutting line with all polygon edges
         intersections = []
@@ -270,43 +277,59 @@ class PlanarSubdivision:
 
         intersections.sort(key=project)
 
-        # Filter intersections to only include those within the finite extent [line_p1, line_p2]
-        # Project normalized to [0, 1] range where 0 is at line_p1 and 1 is at line_p2
-        filtered = []
+        # Cut each stretch of board that the marker spans, from one edge to the next.
+        # Positions are 0 at line_p1 and 1 at line_p2.
         tolerance = 0.01  # Small tolerance to avoid floating point issues
-        for p in intersections:
-            proj_normalized = project(p) / line_len_sq
-            if -tolerance <= proj_normalized <= 1.0 + tolerance:
-                filtered.append(p)
-
-        if len(filtered) < 2:
-            return []
-
-        intersections = filtered
-
-        # Remove duplicates
-        unique = [intersections[0]]
-        for p in intersections[1:]:
-            if not points_equal(p, unique[-1]):
-                unique.append(p)
-
-        # Create segments between consecutive intersections that are inside the board
         segments = []
-        for i in range(len(unique) - 1):
-            p1, p2 = unique[i], unique[i + 1]
-            mid = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
-
-            # Check if midpoint is inside outer and outside all holes
-            if point_in_polygon(mid, self.outer):
-                inside_hole = False
-                for hole in self.holes:
-                    if point_in_polygon(mid, hole):
-                        inside_hole = True
-                        break
-                if not inside_hole:
-                    segments.append((p1, p2))
+        for p1, p2 in zip(intersections, intersections[1:]):
+            if points_equal(p1, p2) or not self._is_inside(((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)):
+                continue
+            t1, t2 = project(p1) / line_len_sq, project(p2) / line_len_sq
+            starts_short, ends_short = t1 < -tolerance, t2 > 1.0 + tolerance
+            if starts_short or ends_short:
+                covered = min(t2, 1.0) - max(t1, 0.0)
+                if covered < 0.5 * (t2 - t1):
+                    continue  # the marker is not about this stretch
+                if starts_short:
+                    p1 = self._stop_at_other_cut(line_p1, p1, line_eq)
+                if ends_short:
+                    p2 = self._stop_at_other_cut(line_p2, p2, line_eq)
+            segments.append((p1, p2))
 
         return segments
+
+    def _is_inside(self, point: Point) -> bool:
+        """Is a point on the board, and not in a hole?"""
+        return point_in_polygon(point, self.outer) and not any(point_in_polygon(point, h) for h in self.holes)
+
+    def _stop_at_other_cut(self, marker_end: Point, edge: Point, line_eq: LineEquation) -> Point:
+        """Where an extended cut ends: at the board edge, or at another fold on the way there."""
+        nearest, distance = edge, math.dist(marker_end, edge)
+        for other_eq, other_p1, other_p2 in self.cutting_lines:
+            if other_eq == line_eq or not segments_intersect(marker_end, edge, other_p1, other_p2):
+                continue
+            hit = segment_line_intersection(marker_end, edge, other_eq)
+            if hit is not None and math.dist(marker_end, hit[1]) < distance:
+                nearest, distance = hit[1], math.dist(marker_end, hit[1])
+        return nearest
+
+    @staticmethod
+    def _split_where_cuts_meet(segments: list[tuple[Point, Point]]) -> list[tuple[Point, Point]]:
+        """Split each cut where another one ends on it, so that they share a corner."""
+        ends = [p for segment in segments for p in segment]
+        result = []
+        for start, stop in segments:
+            dx, dy = stop[0] - start[0], stop[1] - start[1]
+            length = math.hypot(dx, dy)
+
+            def along(p):
+                return ((p[0] - start[0]) * dx + (p[1] - start[1]) * dy) / length
+
+            on_it = [p for p in ends if 1e-9 < along(p) < length - 1e-9
+                     and abs(cross_product_2d(start, stop, p)) < 1e-9 * length]
+            corners = [start] + sorted(on_it, key=along) + [stop]
+            result.extend((a, b) for a, b in zip(corners, corners[1:]) if not points_equal(a, b))
+        return result
 
     def compute(self, debug: bool = False) -> list[Polygon]:
         """
@@ -334,6 +357,7 @@ class PlanarSubdivision:
         for line_eq, p1, p2 in self.cutting_lines:
             segments = self._collect_cutting_line_segments(line_eq, p1, p2, all_polygons)
             cutting_edges.extend(segments)
+        cutting_edges = self._split_where_cuts_meet(cutting_edges)
 
         if debug:
             print(f"  Outer edges: {len(outer_edges)}")
