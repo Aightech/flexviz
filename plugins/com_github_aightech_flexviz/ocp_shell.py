@@ -3,17 +3,25 @@
 import math
 
 from build123d import Edge, Wire, Face, Solid, Compound
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
-from OCP.BRepBuilderAPI import (
-    BRepBuilderAPI_MakeFace, BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid,
-)
-from OCP.gp import gp_Ax1, gp_Pnt, gp_Dir, gp_Vec, gp_Trsf
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL
-from OCP.BRep import BRep_Tool
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS
-from OCP.ShapeFix import ShapeFix_Solid
+
+try:
+    from .ocp_compat import (
+        as_shell, as_wire, BRep_Tool, BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
+        BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing, BRepGProp, BRepOffsetAPI_ThruSections,
+        BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol, GeomAbs_C2, GeomAPI_PointsToBSpline,
+        GeomAPI_PointsToBSplineSurface, gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec, GProp_GProps,
+        PointArray1, PointArray2, ShapeFix_Solid, TopAbs_FACE, TopAbs_SHELL, TopExp_Explorer,
+        TopLoc_Location,
+    )
+except ImportError:
+    from ocp_compat import (
+        as_shell, as_wire, BRep_Tool, BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
+        BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing, BRepGProp, BRepOffsetAPI_ThruSections,
+        BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol, GeomAbs_C2, GeomAPI_PointsToBSpline,
+        GeomAPI_PointsToBSplineSurface, gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec, GProp_GProps,
+        PointArray1, PointArray2, ShapeFix_Solid, TopAbs_FACE, TopAbs_SHELL, TopExp_Explorer,
+        TopLoc_Location,
+    )
 
 try:
     from .bend_transform import (
@@ -199,7 +207,7 @@ def _build_flat_skin_faces(region, recipe_defs, thickness,
     loc = TopLoc_Location(_translation_trsf(offset_vec))
     hole_wires_bot: list = []
     for hw in hole_wires_top:
-        hole_wires_bot.append(Wire(TopoDS.Wire_s(
+        hole_wires_bot.append(Wire(as_wire(
             hw.wrapped.Moved(loc).Reversed())))
 
     bottom_face = _make_face(outer_wire_bot,
@@ -386,25 +394,16 @@ def _build_bend_skin_faces_bspline(region, recipe_defs, thickness,
     objects.  All three face types (top, bottom, side) reference the
     same OCP Edge objects at their boundaries — zero mismatch.
     """
-    from OCP.GeomAPI import GeomAPI_PointsToBSplineSurface
-    from OCP.TColgp import TColgp_Array2OfPnt
-    from OCP.GeomAbs import GeomAbs_C2
-    from OCP.GeomAPI import GeomAPI_PointsToBSpline as _PtsBSpl
-    from OCP.TColgp import TColgp_Array1OfPnt as _Arr1Pnt
-    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
 
     fold_def = None
-    entered_from_back = False
     for entry in reversed(recipe_defs):
         if entry[1] == "IN_ZONE":
             fold_def = entry[0]
-            entered_from_back = entry[2] if len(entry) > 2 else False
             break
     if fold_def is None:
         return _build_flat_skin_faces(region, recipe_defs, thickness,
                                       original_segments, [], None)
 
-    hw = fold_def.zone_width / 2
     cx, cy = fold_def.center
     ax_d, ay_d = fold_def.axis
     px_d, py_d = fold_def.perp
@@ -486,14 +485,13 @@ def _build_bend_skin_faces_bspline(region, recipe_defs, thickness,
             if math.sqrt(_dot(d, d)) < 1e-9:
                 return None
             return Edge.make_line(_vec(pts_3d[0]), _vec(pts_3d[1]))
-        arr = _Arr1Pnt(1, len(pts_3d))
+        arr = PointArray1(1, len(pts_3d))
         for k, pt in enumerate(pts_3d):
             arr.SetValue(k + 1, gp_Pnt(pt[0], pt[1], pt[2]))
-        bsp = _PtsBSpl(arr, 3, 8)
+        bsp = GeomAPI_PointsToBSpline(arr, 3, 8)
         if not bsp.IsDone():
             return None
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge as _MkE
-        emk = _MkE(bsp.Curve())
+        emk = BRepBuilderAPI_MakeEdge(bsp.Curve())
         emk.Build()
         return Edge(emk.Shape()) if emk.IsDone() else None
 
@@ -600,7 +598,7 @@ def _build_bend_skin_faces_bspline(region, recipe_defs, thickness,
 
     # --- Build B-spline surfaces ---
     def _build_surface(bottom=False):
-        grid = TColgp_Array2OfPnt(1, n_along, 1, n_perp)
+        grid = PointArray2(1, n_along, 1, n_perp)
         for gi, al in enumerate(al_grid):
             for gj, pe in enumerate(pe_grid):
                 x = cx + al * ax_d + pe * px_d
@@ -633,7 +631,7 @@ def _build_bend_skin_faces_bspline(region, recipe_defs, thickness,
     bot_wire = _build_wire(bot_chain_edges, True)
     if bot_surface and bot_wire:
         try:
-            rev_wire = Wire(TopoDS.Wire_s(bot_wire.wrapped.Reversed()))
+            rev_wire = Wire(as_wire(bot_wire.wrapped.Reversed()))
             fm = BRepBuilderAPI_MakeFace(bot_surface, rev_wire.wrapped, True)
             fm.Build()
             if fm.IsDone() and not fm.Face().IsNull():
@@ -766,7 +764,7 @@ def _sew_to_solid(faces, tolerance=1e-4):
     shells: list = []
     explorer = TopExp_Explorer(sewn, TopAbs_SHELL)
     while explorer.More():
-        shells.append(TopoDS.Shell_s(explorer.Current()))
+        shells.append(as_shell(explorer.Current()))
         explorer.Next()
 
     # An open shell is not a solid, even though OCC will happily wrap it in one
@@ -791,8 +789,6 @@ def _sew_to_solid(faces, tolerance=1e-4):
         pass
 
     # Ensure positive volume (negative = inside-out normals)
-    from OCP.BRepGProp import BRepGProp
-    from OCP.GProp import GProp_GProps
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(raw_solid, props)
     if props.Mass() < 0:

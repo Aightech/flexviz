@@ -37,4 +37,4 @@ python plugins/com_github_aightech_flexviz/step_export_cli.py board.kicad_pcb bo
 
 The command line does not read the settings saved by the viewer.
 
-`build123d` 0.13 and later use a newer OCP version that is not supported yet, so `requirements-optional.txt` asks for an earlier one. With a newer version installed, `auto` uses the built-in exporter.
+`build123d` 0.12, 0.14 and 0.15 are tested. If a later version changes its geometry kernel, `auto` falls back to the built-in exporter.

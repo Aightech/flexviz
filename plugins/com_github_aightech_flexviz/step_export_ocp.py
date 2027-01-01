@@ -5,7 +5,7 @@ Produces exact B-Rep geometry: circular arcs stay as true circles,
 bend zones are exact cylindrical surfaces via revolve, and fillets
 in the revolve profile become exact toroidal surfaces.
 
-Requires: build123d >= 0.5.0  (pip install build123d)
+Requires: build123d >= 0.9  (pip install build123d)
 
 This is a parallel export path to step_export.py (pure Python).
 Use when running outside KiCad's restricted Python environment
@@ -16,11 +16,24 @@ Use when running outside KiCad's restricted Python environment
 # ---------- conditional imports -----------------------------------------
 
 try:
-    from OCP.gp import gp_Ax2, gp_Pnt, gp_Dir, gp_Trsf
-    from OCP.TopLoc import TopLoc_Location
-    from OCP.TopoDS import TopoDS
-    if not hasattr(TopoDS, "Shell_s"):
-        raise ImportError("OCP 8 renamed the functions used here")
+    try:
+        from .ocp_compat import (
+            Bnd_Box, BRep_Builder, BRepBndLib, BRepBuilderAPI_Transform, BRepGProp,
+            BRepPrimAPI_MakeBox, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, GProp_GProps,
+            IFSelect_RetDone, Interface_Static, STEPCAFControl_Writer,
+            STEPControl_StepModelType, TCollection_ExtendedString, TDataStd_Name,
+            TDocStd_Document, TopLoc_Location, TopoDS_Compound, XCAFApp_Application,
+            XCAFDoc_DocumentTool,
+        )
+    except ImportError:
+        from ocp_compat import (
+            Bnd_Box, BRep_Builder, BRepBndLib, BRepBuilderAPI_Transform, BRepGProp,
+            BRepPrimAPI_MakeBox, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, GProp_GProps,
+            IFSelect_RetDone, Interface_Static, STEPCAFControl_Writer,
+            STEPControl_StepModelType, TCollection_ExtendedString, TDataStd_Name,
+            TDocStd_Document, TopLoc_Location, TopoDS_Compound, XCAFApp_Application,
+            XCAFDoc_DocumentTool,
+        )
     try:
         from .ocp_shapes import _build_stiffener_ocp
         from .ocp_shell import _build_unified_pcb_ocp
@@ -135,13 +148,9 @@ def board_to_step_ocp(board_geometry, markers, filename, config=None,
                     all_solids.append(s)
 
         # --- mirror Y: KiCad Y-down → CAD Y-up ----------------------------
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-        from OCP.BRepLib import BRepLib
         mirror_trsf = gp_Trsf()
         mirror_trsf.SetMirror(gp_Ax2(
             gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0)))  # mirror across XZ plane
-        from OCP.BRepGProp import BRepGProp
-        from OCP.GProp import GProp_GProps
         mirrored_shapes = []
         for s in all_solids:
             xform = BRepBuilderAPI_Transform(s.wrapped, mirror_trsf, True)
@@ -190,17 +199,6 @@ def _write_step_assembly(shapes, filename):
     ``shapes`` is a list of OCP TopoDS_Shape or build123d wrappers.
     First element is the PCB body, rest are stiffeners.
     """
-    from OCP.XCAFApp import XCAFApp_Application
-    from OCP.TDocStd import TDocStd_Document
-    from OCP.XCAFDoc import XCAFDoc_DocumentTool
-    from OCP.TDataStd import TDataStd_Name
-    from OCP.TCollection import TCollection_ExtendedString
-    from OCP.STEPCAFControl import STEPCAFControl_Writer
-    from OCP.STEPControl import STEPControl_StepModelType
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.TopoDS import TopoDS_Compound
-    from OCP.BRep import BRep_Builder
-    from OCP.TopLoc import TopLoc_Location as TL
 
     app = XCAFApp_Application.GetApplication_s()
     doc = TDocStd_Document(TCollection_ExtendedString("XDE"))
@@ -217,19 +215,18 @@ def _write_step_assembly(shapes, filename):
     # PCB body
     pcb_label = shape_tool.AddShape(_unwrap(shapes[0]), False)
     TDataStd_Name.Set_s(pcb_label, TCollection_ExtendedString("FLEX_PCB"))
-    shape_tool.AddComponent(root, pcb_label, TL())
+    shape_tool.AddComponent(root, pcb_label, TopLoc_Location())
 
     # Stiffeners
     for idx, s in enumerate(shapes[1:]):
         lbl = shape_tool.AddShape(_unwrap(s), False)
         TDataStd_Name.Set_s(
             lbl, TCollection_ExtendedString(f"STIFFENER_{idx}"))
-        shape_tool.AddComponent(root, lbl, TL())
+        shape_tool.AddComponent(root, lbl, TopLoc_Location())
 
     shape_tool.UpdateAssemblies()
 
     # Disable pcurve output — reduces file size by ~70% with no geometry loss
-    from OCP.Interface import Interface_Static
     Interface_Static.SetIVal_s("write.surfacecurve.mode", 0)
 
     writer = STEPCAFControl_Writer()
@@ -258,22 +255,7 @@ def _write_step_with_models(pcb_solids, board_geometry, regions, thickness,
     bounding boxes instead of full 3D geometry.
     """
     import os
-    from build123d import import_step as bd_import_step, Box, Compound
-    from OCP.gp import gp_Trsf, gp_Ax3
-    from OCP.TopLoc import TopLoc_Location
-    from OCP.XCAFApp import XCAFApp_Application
-    from OCP.TDocStd import TDocStd_Document
-    from OCP.XCAFDoc import XCAFDoc_DocumentTool
-    from OCP.TDataStd import TDataStd_Name
-    from OCP.TCollection import TCollection_ExtendedString
-    from OCP.STEPCAFControl import STEPCAFControl_Writer
-    from OCP.STEPControl import STEPControl_StepModelType
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.TopoDS import TopoDS_Compound
-    from OCP.BRep import BRep_Builder
-    from OCP.Bnd import Bnd_Box
-    from OCP.BRepBndLib import BRepBndLib
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from build123d import import_step as bd_import_step
 
     # --- create XDE document -------------------------------------------
     app = XCAFApp_Application.GetApplication_s()
@@ -339,7 +321,9 @@ def _write_step_with_models(pcb_solids, board_geometry, regions, thickness,
                 if resolved not in bbox_cache:
                     bb = Bnd_Box()
                     BRepBndLib.Add_s(model_shape.wrapped, bb)
-                    xmin, ymin, zmin, xmax, ymax, zmax = bb.Get()
+                    low, high = bb.CornerMin(), bb.CornerMax()
+                    xmin, ymin, zmin = low.X(), low.Y(), low.Z()
+                    xmax, ymax, zmax = high.X(), high.Y(), high.Z()
                     bbox_cache[resolved] = (
                         xmax - xmin, ymax - ymin, zmax - zmin,
                         xmin, ymin, zmin)
@@ -406,7 +390,6 @@ def _write_step_with_models(pcb_solids, board_geometry, regions, thickness,
 
     # --- write STEP ----------------------------------------------------
     # Disable pcurve output — reduces file size by ~70% with no geometry loss
-    from OCP.Interface import Interface_Static
     Interface_Static.SetIVal_s("write.surfacecurve.mode", 0)
 
     writer = STEPCAFControl_Writer()
