@@ -5,6 +5,41 @@ All notable changes to KiCad Flex Viewer will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2027-01-01
+
+Preview for KiCad 11, which no longer loads the earlier kind of plugin. Same features as 1.2.0.
+
+### Added
+- Plugin for KiCad's IPC API, tested with KiCad 11.0.0-rc1
+
+## [1.2.0] - 2027-01-01
+
+For KiCad 7 to 10.
+
+### Added
+- STEP export from the viewer, without installing anything
+- KiCad 10 support
+- Fold angles given by a text variable or expression
+- 3D models are found on macOS and through `${KIPRJMOD}`, and in folders listed in `FLEXVIZ_3DMODEL_DIRS`
+- Automatic tests on Linux, Windows and macOS with KiCad 9, 10 and 11
+
+### Fixed
+- The plugin did not load on macOS, which uses Python 3.9 ([#2](https://github.com/Aightech/flexviz/issues/2), thanks to @guigur)
+- Board outlines drawn as rectangles, circles, polygons or curves, or inside footprints, were ignored
+- Opening or refreshing the viewer saved over the board file
+- Refresh ignored fold angles edited in KiCad
+- Stiffeners disappeared after being hidden
+- Create Fold always used `User.1`, rounded angles to whole degrees, and did not say when the layer was disabled
+- Arcs in STEP files could bend the wrong way, and the OCP exporter could write a board that was not solid
+- Controls in the viewer were cut off or covered each other
+
+### Changed
+- Changing an angle is faster, because only visible layers are updated
+
+## 1.1.0
+
+Not published. Its changes are part of 1.2.0.
+
 ## [1.0.0] - 2026-01-23
 
 ### Added
@@ -59,68 +94,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## Development History
-
-### Pre-release Development
-
-#### Phase 1: Core Foundation
-- S-expression parser for `.kicad_pcb` files
-- Board geometry extraction (outline, traces, pads)
-- Fold marker detection from User layer
-
-#### Phase 2: Bend Mathematics
-- `FoldDefinition` class for fold parameters
-- Point classification (before/in/after bend zone)
-- Cylindrical mapping for bend transformation
-- Multi-fold sequential transformation
-
-#### Phase 3: 3D Viewer
-- wxPython + OpenGL viewer window
-- Camera controls (orbit, pan, zoom)
-- Mesh rendering with display list optimization
-- Per-face coloring and normals
-
-#### Phase 4: KiCad Integration
-- Action plugin registration
-- Create Fold tool with selection workflow
-- Open Viewer action with board loading
-- Error handling and user feedback
-
-#### Phase 5: Polish & Edge Cases
-- Ear-clipping triangulation for boards with cutouts
-- Region splitting along fold axes
-- Back-entry transformation handling
-
-#### Phase 6: Documentation
-- User guide with installation instructions
-- API documentation in docstrings
-- Architecture documentation (CLAUDE.md)
-
-#### Phase 7: Validation & Warnings
-- Design rule checking framework
-- Bend radius validation
-- Stiffener conflict detection
-- Component placement warnings
-
-#### Phase 8: Visual Enhancements
-- Drill holes as board cutouts
-- 3D model loading (WRL parser)
-- Dual-layer stiffener support
-- Back copper trace rendering
-
-#### Phase 9: Export
-- STEP export via build123d
-- Command-line export tool
-- Auto-generated export commands with settings
-
-#### Phase 10: Release Preparation
-- Comprehensive user documentation
-- KiCad PCM package structure
-- Tooltips for all UI controls
-- CHANGELOG and LICENSE files
-
----
-
 ## Version Numbering
 
 - **Major** (X.0.0): Breaking changes, major new features
@@ -129,4 +102,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-[1.0.0]: https://github.com/flexviz/kicad-flex-viewer/releases/tag/v1.0.0
+[1.3.0]: https://github.com/Aightech/flexviz/releases/tag/v1.3.0
+[1.2.0]: https://github.com/Aightech/flexviz/releases/tag/v1.2.0
+[1.0.0]: https://github.com/Aightech/flexviz/releases/tag/v1.0.0

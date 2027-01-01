@@ -1,280 +1,60 @@
 # KiCad Flex Viewer
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Tests](https://github.com/Aightech/flexviz/actions/workflows/tests.yml/badge.svg)](https://github.com/Aightech/flexviz/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A KiCad Python extension for visualizing folded/bent flex PCBs in an interactive 3D window.
+See your flex PCB folded in 3D, straight from the KiCad PCB Editor. KiCad's own 3D viewer only shows flex boards flat.
 
-Demo: [youtube](https://youtu.be/HmH2Al12qMI)
+![A flex board with eight folds in the viewer](docs/images/viewer.png)
 
-## Overview
-
-KiCad does not natively support flex PCB bend visualization in its 3D viewer. This plugin fills that gap by:
-
-1. Providing a marker system to define fold lines directly in the PCB layout
-2. Parsing the board geometry from `.kicad_pcb` files (no STEP export needed)
-3. Applying mathematical bend transformations
-4. Rendering the folded PCB in a separate interactive 3D window
+[Watch the demo on YouTube](https://youtu.be/HmH2Al12qMI)
 
 ## Features
 
-- **Direct KiCad integration**: Two action buttons in PCB Editor toolbar
-- **Visual fold markers**: Define bends using selection-based placement
-- **Real-time preview**: Adjust bend angles with interactive controls
-- **Performance modes**: From fast outline-only to full component rendering
-- **3D model support**: Load and display component 3D models (WRL/STEP)
-- **Stiffener regions**: Define and visualize stiffener areas
-- **STEP export**: Export bent geometry to STEP format for CAD tools
-- **Configurable marker layer**: Use any User layer for fold markers
-- **Design validation**: Warnings for bend radius, stiffener conflicts, components in bend zones
+- Mark a fold by selecting a line and entering the angle and bend radius
+- Adjust every bend angle live in 3D
+- Show traces, pads, components, 3D models and stiffeners
+- Get warnings for tight bends, and for stiffeners or components in a bend
+- Export the folded board to STEP, OBJ or STL
 
-## Plugin Buttons
+## Install
 
-### Button 1: Create Fold
+| KiCad | Download | Notes |
+|---|---|---|
+| 7, 8, 9, 10 | [flexviz-1.2.0.zip](https://github.com/Aightech/flexviz/releases/tag/v1.2.0) | Needs PyOpenGL |
+| 11 | [flexviz-1.3.0.zip](https://github.com/Aightech/flexviz/releases/tag/v1.3.0) | Preview, for KiCad 11 release candidates |
 
-Selection-based workflow:
+In KiCad, open **Plugin and Content Manager**, click **Install from File...**, select the ZIP, and restart KiCad.
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│ 1. Draw a graphic line on User layer where you want the     │
-│    fold (the line defines fold position and direction)      │
-│                                                             │
-│ 2. Select the line in KiCad                                 │
-│                                                             │
-│ 3. Click "Create Fold" button                               │
-│    └─► Dialog opens with angle and zone width inputs        │
-│    └─► Creates two parallel dotted lines + dimension        │
-│    └─► Original line is replaced with fold marker           │
-└─────────────────────────────────────────────────────────────┘
-```
+On KiCad 7 to 10 you also need to install PyOpenGL once. The [installation guide](docs/INSTALLATION.md) has the command for each system.
 
-**Alternative:** If no line is selected, a dialog prompts for manual coordinate entry.
+## Use
 
-### Button 2: Open Viewer
+1. Draw a line on `User.1` where the board should fold, and select it.
+2. Click **Create Fold** and enter the angle and bend radius. A positive angle folds toward you.
+3. Click **Open Fold Viewer**.
 
-Opens the 3D visualization window with:
-- Folded PCB rendering
-- Angle adjustment sliders (per fold)
-- Display mode checkboxes (outline/traces/pads/components)
-- Export options
+After editing the board in KiCad, click **Refresh** in the viewer. The [user guide](docs/USER_GUIDE.md) covers stiffeners, settings and export.
 
-## Architecture
+## Limitations
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    KiCad PCB Editor                         │
-│  ┌─────────────────────────────────────────────────────┐    │
-│  │ Toolbar: [Create Fold] [Open Viewer]                │    │
-│  └─────────────────────────────────────────────────────┘    │
-│  ┌───────────────────────────────────────────────────────┐  │
-│  │  Board with fold markers on User layer (configurable) │  │
-│  └───────────────────────────────────────────────────────┘  │
-└─────────────────────┬───────────────────────────────────────┘
-                      │ "Open Viewer" clicked
-                      ▼
-┌─────────────────────────────────────────────────────────────┐
-│                   Flex Viewer Window                        │
-├─────────────────────────────────────────────────────────────┤
-│  ┌─────────────────────────────────┬──────────────────────┐ │
-│  │                                 │ Controls:            │ │
-│  │                                 │ ┌──────────────────┐ │ │
-│  │      3D Viewport                │ │ Fold 1: [====●==]│ │ │
-│  │      (PyVista/vispy)            │ │ Fold 2: [==●====]│ │ │
-│  │                                 │ └──────────────────┘ │ │
-│  │                                 │ Display:             │ │
-│  │                                 │ ☑ Outline            │ │
-│  │                                 │ ☑ Traces             │ │
-│  │                                 │ ☐ Pads               │ │
-│  │                                 │ ☐ Components         │ │
-│  │                                 │                      │ │
-│  │                                 │ [Refresh] [Export]   │ │
-│  └─────────────────────────────────┴──────────────────────┘ │
-└─────────────────────────────────────────────────────────────┘
-```
+- Components keep their shape and do not bend with the board.
+- Copper, pads and components are not part of the STEP board body. Component models can be included in the export.
+- Folded sections are not checked for collisions.
+- Copper zones and silkscreen are not shown.
 
-## Fold Marker System
-
-Fold markers are placed on a User layer (configurable, default: User.1) and consist of three elements:
-
-```
-        ┆       ┆
-        ┆       ┆
-═══════╪════════╪═══════════════  PCB Edge
-        ┆       ┆
-        ┆ +90°  ┆   ← Dimension (positive = fold toward viewer)
-        ┆       ┆
-═══════╪════════╪═══════════════
-        ┆       ┆
-      Line A   Line B
-      (dotted) (dotted)
-```
-
-### Marker Elements
-
-| Element | Description |
-|---------|-------------|
-| **Line A** | Dotted line on User.1 - start of bend zone |
-| **Line B** | Dotted line on User.1 - end of bend zone |
-| **Dimension** | Angle in degrees between the lines |
-
-### Bend Parameters
-
-- **Angle**: From dimension text (signed: +up/-down from PCB plane)
-- **Bend radius**: Derived from line spacing: `R = line_distance / angle_in_radians`
-- **Fold axis**: Perpendicular to line A-B direction
-- **Order**: Not required - folds are independent based on position
-
-## Rendering Modes
-
-| Mode | Elements Rendered | Performance | Use Case |
-|------|-------------------|-------------|----------|
-| **Outline** | Board edge only | Very fast | Real-time angle adjustment |
-| **Traces** | Outline + copper traces | Fast | Design verification |
-| **Pads** | Above + pads | Medium | Component placement check |
-| **Components** | Above + component bounding boxes | Medium | Collision detection |
-| **Full 3D** | Above + 3D models | Slow | Final visualization |
-
-## Installation
-
-### Via Plugin and Content Manager (Recommended)
-
-1. Download the latest release: [flexviz-1.0.0.zip](https://github.com/Aightech/flexviz/releases/latest)
-2. Open KiCad and go to **Plugin and Content Manager** (PCM)
-3. Click **Install from File...** at the bottom
-4. Select the downloaded `flexviz-1.0.0.zip`
-5. Restart KiCad
-
-### Manual Install (Development)
+## Develop
 
 ```bash
 git clone https://github.com/Aightech/flexviz.git
 cd flexviz
-./install.sh
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements-dev.txt
+pytest tests
+./install.sh   # links the plugin into KiCad (Linux)
 ```
 
-The install script will:
-- Auto-detect your KiCad version (7.0, 8.0, 9.0, 10.0)
-- Create a symlink for development (or copy for distribution)
-- Show you where the plugin was installed
-
-### Manual Install (Copy)
-
-Download the latest release ZIP and extract to your KiCad plugins directory:
-
-```bash
-# For KiCad 10.x
-unzip flexviz-*.zip -d ~/.local/share/kicad/10.0/3rdparty/plugins/
-
-# For KiCad 9.x
-unzip flexviz-*.zip -d ~/.local/share/kicad/9.0/3rdparty/plugins/
-
-# For KiCad 8.x
-unzip flexviz-*.zip -d ~/.local/share/kicad/8.0/3rdparty/plugins/
-
-# For KiCad 7.x
-unzip flexviz-*.zip -d ~/.local/share/kicad/7.0/scripting/plugins/
-```
-
-### Verify Installation
-
-1. Restart KiCad PCB Editor
-2. Go to **Tools → External Plugins**
-3. You should see:
-   - **Create Fold**
-   - **Open Fold Viewer**
-
-### Dependencies
-
-The 3D viewer requires **PyOpenGL**. STEP export requires **build123d** (optional).
-
-See **[docs/INSTALLATION.md](docs/INSTALLATION.md)** for detailed installation instructions for all platforms.
-
-**Quick install for Linux (Ubuntu/Debian):**
-```bash
-sudo apt install python3-opengl
-```
-
-**Quick install for Windows** (Command Prompt as Administrator):
-```cmd
-"C:\Program Files\KiCad\9.0\bin\python.exe" -m pip install PyOpenGL PyOpenGL_accelerate
-```
-
-Then restart KiCad. For other platforms and STEP export setup, see [docs/INSTALLATION.md](docs/INSTALLATION.md).
-
-## Usage
-
-1. **Create folds**: Click "Create Fold" button → click point A → click point B → set angle
-2. **Repeat** for additional folds as needed
-3. **Visualize**: Click "Open Viewer" to see the folded PCB in 3D
-4. **Adjust**: Use sliders to fine-tune angles, checkboxes for display options
-5. **Export**: Save bent geometry as OBJ/STL if needed
-
-## File Structure
-
-```
-flexviz/
-├── plugins/
-│   └── com_github_aightech_flexviz/   # KiCad plugin package
-│       ├── __init__.py                # Plugin registration
-│       ├── plugin.py                  # KiCad ActionPlugin classes
-│       ├── kicad_parser.py            # .kicad_pcb file parser
-│       ├── geometry.py                # Board geometry extraction
-│       ├── markers.py                 # Fold marker detection
-│       ├── bend_transform.py          # 3D bend transformation
-│       ├── mesh.py                    # Triangle mesh generation
-│       ├── viewer.py                  # wxPython + OpenGL viewer
-│       ├── step_export.py             # STEP CAD export
-│       └── resources/                 # Button icons
-├── tests/                             # Unit tests
-│   ├── test_kicad_parser.py
-│   ├── test_markers.py
-│   └── test_data/                     # Test PCB files
-├── docs/                              # Documentation
-├── install.sh                         # Installation script
-└── README.md
-```
-
-## Bend Transformation
-
-The bend transformation maps points from flat PCB space to bent 3D space:
-
-```
-For a fold at position P, with axis direction A, radius R, and angle θ:
-
-1. Points before fold zone: unchanged (z = 0)
-
-2. Points in fold zone (0 < d < arc_length):
-   - Map to cylindrical coordinates
-   - x' = x
-   - y' = R × sin(d / R)
-   - z' = R × (1 - cos(d / R))
-
-3. Points after fold zone:
-   - Apply rotation matrix around fold axis
-   - Translate to end of arc
-```
-
-## Limitations
-
-- Components are displayed as bounding boxes or reference points (full 3D model bending is computationally expensive)
-- Single-sided view (no layer stackup simulation)
-- Bend radius must be larger than board thickness for realistic results
-
-## Future Enhancements
-
-- [ ] Fold animation / stepped preview
-- [x] ~~Export to STEP~~ (completed via build123d)
-- [ ] Collision detection between folded sections
-- [ ] Integration with DRC for bend radius rules
-- [ ] Support for rigid-flex zone definitions
-- [ ] Edit existing fold markers (move, change angle)
-- [ ] Delete fold marker tool
-- [ ] Silkscreen layer display
-- [ ] Copper zone fill visualization
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the tests and how releases are built, [CLAUDE.md](CLAUDE.md) describes the code structure, and [docs/math](docs/math/README.md) explains the geometry.
 
 ## License
 
-MIT License
-
-## Contributing
-
-Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+[MIT](LICENSE)

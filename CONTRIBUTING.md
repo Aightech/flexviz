@@ -1,66 +1,46 @@
-# Contributing to Flex Viewer
+# Contributing
 
-Thank you for your interest in contributing to Flex Viewer!
-
-## Development Setup
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/Aightech/flexviz.git
-   cd flexviz
-   ```
-
-2. Create a virtual environment:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # Linux/macOS
-   # or: venv\Scripts\activate  # Windows
-   ```
-
-3. Install development dependencies:
-   ```bash
-   pip install pytest pytest-cov numpy pyvista
-   ```
-
-4. Install the plugin for development:
-   ```bash
-   ./install.sh  # Creates symlink to KiCad plugins directory
-   ```
-
-## Running Tests
+## Set up
 
 ```bash
-# Run all tests
-pytest tests/ -v
-
-# Run with coverage
-pytest tests/ --cov=. --cov-report=html
+git clone https://github.com/Aightech/flexviz.git
+cd flexviz
+python3 -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements-dev.txt
+pytest tests
 ```
 
-## Code Style
+`./install.sh` links the plugin into KiCad on Linux, so your changes are used after restarting KiCad.
 
-- Follow PEP 8 guidelines
-- Use type hints where practical
-- Keep functions focused and well-documented
+The code must run on Python 3.9, which KiCad ships on macOS. Write `Optional[X]`, not `X | None`.
 
-## Pull Requests
+## Tests
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/my-feature`)
-3. Make your changes
-4. Run tests to ensure nothing is broken
-5. Commit with clear, descriptive messages
-6. Push to your fork and submit a pull request
+`pytest tests` needs no KiCad. Some tests only run where their requirement is present:
 
-## Reporting Issues
+| Tests | Need |
+|---|---|
+| `test_viewer_window.py` | wxPython, PyOpenGL, a display, and `FLEXVIZ_GUI_TESTS=1` |
+| `test_pcbnew_plugin.py` | KiCad 7 to 10's Python |
+| `test_ipc_plugin.py` | KiCad 11's `kicad-cli`, `kicad-python` and wxPython |
+| `test_step_export_ocp.py` | `pip install -r requirements-optional.txt` |
 
-When reporting bugs, please include:
-- KiCad version
-- Operating system
-- Steps to reproduce
-- Expected vs actual behavior
-- Any error messages from `flex_viewer_error.log`
+GitHub runs all of them on every pull request, on Linux, Windows and macOS. Please add a test that fails without your fix.
 
-## License
+## Two plugins, one code base
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+KiCad 7 to 10 loads `__init__.py` inside the editor (the "classic" or SWIG plugin). KiCad 11 only starts the scripts named in `plugin.json` as separate programs (the IPC plugin). Everything else is shared. [CLAUDE.md](CLAUDE.md) describes the modules.
+
+## Release
+
+1. Set the versions in `scripts/build_packages.py` and `__init__.py`, and update `CHANGELOG.md`.
+2. Run `python scripts/build_packages.py`. It writes both ZIPs and `metadata.json` to `dist/`.
+3. Publish one GitHub release per ZIP, tagged `v<version>`.
+4. Send `dist/metadata.json` to KiCad's [plugin repository](https://gitlab.com/kicad/addons/metadata).
+
+## Report a bug
+
+Include your KiCad version, operating system, the steps, and any error text. On KiCad 7 to 10, startup errors are in `flex_viewer_error.log` in the plugin's folder.
+
+Contributions are licensed under the MIT License.

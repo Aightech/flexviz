@@ -163,3 +163,20 @@ def test_layer_hidden_during_an_angle_change_is_correct_when_shown(app, open_vie
     settle(app, frame)
 
     assert after_toggle == vertices(frame, "pads")
+
+
+def visible_controls(panel):
+    return [c for c in panel.GetChildren() if c.IsShown() and not isinstance(c, wx.StaticBox)]
+
+
+def test_no_control_is_clipped_or_covered(open_viewer, test_data_dir):
+    frame = open_viewer((test_data_dir / "h_shape.kicad_pcb").read_text())
+    controls = visible_controls(frame.fold_panel)
+
+    clipped = [c.GetLabel() or type(c).__name__ for c in controls
+               if c.GetSize().width < c.GetBestSize().width and not isinstance(c, wx.TextCtrl)]
+    covered = [(a.GetLabel(), b.GetLabel()) for i, a in enumerate(controls) for b in controls[i + 1:]
+               if a.GetRect().Intersects(b.GetRect())]
+
+    assert clipped == []
+    assert covered == []

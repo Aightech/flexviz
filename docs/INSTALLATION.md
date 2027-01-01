@@ -1,171 +1,67 @@
-# Installation Guide
+# Installation
 
-## Plugin Installation
+## 1. Install the plugin
 
-### Via KiCad Plugin Manager (Recommended)
+Pick the ZIP for your KiCad version from the [releases page](https://github.com/Aightech/flexviz/releases):
 
-1. Download the latest release: [flexviz-x.x.x.zip](https://github.com/Aightech/flexviz/releases/latest)
-2. Open KiCad → **Plugin and Content Manager**
-3. Click **Install from File...** at the bottom
-4. Select the downloaded ZIP file
-5. Restart KiCad
+| KiCad | File |
+|---|---|
+| 7, 8, 9, 10 | `flexviz-1.2.0.zip` |
+| 11 | `flexviz-1.3.0.zip` |
 
-### Manual Installation
+There are two files because KiCad 11 replaced the plugin system that earlier versions use.
 
-```bash
-git clone https://github.com/Aightech/flexviz.git
-cd flexviz
-./install.sh
-```
+In KiCad, open **Plugin and Content Manager**, click **Install from File...**, select the ZIP, and restart KiCad.
 
----
+## 2. Install what it needs
 
-## Dependencies
+### KiCad 7 to 10
 
-### PyOpenGL (Required for 3D Viewer)
+The viewer needs PyOpenGL in the Python that KiCad uses. Run one command, then restart KiCad.
 
-The 3D viewer requires PyOpenGL. If you see "No module named 'OpenGL'" error, install it for your OS:
+**Windows** (in Command Prompt, run as Administrator; change `10.0` to your version):
 
-#### Linux (Ubuntu/Debian)
-```bash
-# Recommended: system package
-sudo apt install python3-opengl
-```
-
-#### Linux (Fedora)
-```bash
-sudo dnf install python3-pyopengl
-```
-
-#### Linux (Arch)
-```bash
-sudo pacman -S python-opengl
-```
-
-#### Linux (Alternative if system package doesn't work)
-```bash
-pip install --user --break-system-packages PyOpenGL
-```
-
-#### Windows
-Open **Command Prompt as Administrator**:
 ```cmd
-"C:\Program Files\KiCad\10.0\bin\python.exe" -m pip install PyOpenGL PyOpenGL_accelerate
+"C:\Program Files\KiCad\10.0\bin\python.exe" -m pip install PyOpenGL
 ```
 
-For older versions, replace `10.0` with `9.0` or `8.0`.
+**macOS:**
 
-#### macOS
 ```bash
 /Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 -m pip install PyOpenGL
 ```
 
-After installing, **restart KiCad**.
-
----
-
-### build123d (Optional - for STEP Export)
-
-STEP export requires build123d, which must be installed in a **separate virtual environment** due to library conflicts with KiCad.
-
-> **Note:** OBJ and STL export work without any additional dependencies. Most CAD tools (Onshape, Fusion 360, FreeCAD) can import OBJ files.
-
-#### All Platforms
+**Linux:**
 
 ```bash
-# Navigate to the flexviz directory
-cd /path/to/flexviz
-
-# Run the install script
-./install_step_export.sh
+sudo apt install python3-opengl      # Debian, Ubuntu
+sudo dnf install python3-pyopengl    # Fedora
+sudo pacman -S python-opengl         # Arch
 ```
 
-This creates a `step_venv/` virtual environment with build123d installed.
+### KiCad 11
 
-#### Manual Installation
+1. Open **Preferences > Plugins** and turn on the KiCad API.
+2. KiCad downloads what the plugin needs the first time it loads it. The buttons appear when that is finished, which can take a few minutes.
+
+On Linux, KiCad can only download wxPython for 64-bit Intel/AMD systems with Python 3.12 or later. On others, install it yourself and then choose **Recreate Plugin Environment** in **Preferences > Plugins**:
 
 ```bash
-# Create virtual environment
-python3 -m venv step_venv
-
-# Activate it
-source step_venv/bin/activate  # Linux/macOS
-step_venv\Scripts\activate     # Windows
-
-# Install build123d
-pip install build123d
+sudo apt install python3-wxgtk4.0      # Debian, Ubuntu
+sudo dnf install python3-wxpython4     # Fedora
+sudo pacman -S python-wxpython         # Arch
 ```
 
-#### Using STEP Export
+## 3. Check it
 
-STEP export runs from the command line (not inside KiCad):
+The PCB Editor toolbar should show two new buttons, **Create Fold** and **Open Fold Viewer**. On KiCad 7 to 10 they are also under **Tools > External Plugins**.
 
-```bash
-# Activate the virtual environment
-source step_venv/bin/activate
+## Problems
 
-# Run the export
-python plugins/com_github_aightech_flexviz/step_export_cli.py board.kicad_pcb output.step --direct
-```
+**"OpenGL is not available"**: PyOpenGL is missing, or was installed into a different Python. The message shows the path of the Python that KiCad uses. Run that one with `-m pip install PyOpenGL`.
 
-**CLI Options:**
-| Option | Description |
-|--------|-------------|
-| `--direct` | True CAD geometry (recommended) |
-| `--subdivisions N` | Bend subdivisions (default: 8) |
-| `--marker-layer LAYER` | Fold marker layer (default: User.1) |
-| `--stiffener-thickness T` | Stiffener thickness in mm |
-| `--no-stiffeners` | Disable stiffener export |
-| `--flat` | Export unbent board |
+**The buttons are missing**: on KiCad 7 to 10, look for `flex_viewer_error.log` in the plugin's folder. On KiCad 11, check that the API is turned on and look at the plugin list in **Preferences > Plugins**.
 
-**Example:**
-```bash
-python plugins/com_github_aightech_flexviz/step_export_cli.py \
-    my_flex_board.kicad_pcb \
-    my_flex_board.step \
-    --direct \
-    --stiffener-thickness 0.2
-```
+**Anything else**: please [open an issue](https://github.com/Aightech/flexviz/issues) with your KiCad version, your operating system, and the full error text.
 
----
-
-## Troubleshooting
-
-### "No module named 'OpenGL'"
-- Install PyOpenGL using the instructions above for your OS
-- Make sure you installed it into KiCad's Python, not system Python
-- Restart KiCad after installing
-
-### "Permission denied" when installing
-- **Windows:** Run Command Prompt as Administrator
-- **Linux/macOS:** Use `sudo` for system packages, or `--user` flag for pip
-
-### PyOpenGL installed but still getting error
-You likely installed it in the wrong Python. Check the error message for the exact Python path and use that path to install:
-```bash
-/exact/path/from/error/python -m pip install PyOpenGL
-```
-
-### STEP export crashes KiCad
-build123d conflicts with KiCad's libraries. Use the CLI method instead:
-```bash
-./install_step_export.sh
-source step_venv/bin/activate
-python plugins/com_github_aightech_flexviz/step_export_cli.py board.kicad_pcb output.step
-```
-
-### OBJ/STL as Alternative to STEP
-If STEP export is problematic, use OBJ export (no dependencies required):
-1. Click **Export OBJ** in the viewer
-2. Import the OBJ file into your CAD tool (Onshape, Fusion 360, FreeCAD, etc.)
-
----
-
-## Summary Table
-
-| Feature | Dependency | Installation |
-|---------|------------|--------------|
-| 3D Viewer | PyOpenGL | System package or pip into KiCad's Python |
-| OBJ Export | None | Works out of the box |
-| STL Export | None | Works out of the box |
-| STEP Export | build123d | Separate venv + CLI |
+STEP, OBJ and STL export need nothing extra. The [STEP guide](STEP_EXPORT.md) describes an optional second exporter.

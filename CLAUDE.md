@@ -33,30 +33,28 @@ pytest tests/ --cov=. --cov-report=html
 ### Dependencies
 
 ```bash
-pip install pytest pytest-cov numpy pyvista
+pip install -r requirements-dev.txt
+```
+
+### Building releases
+
+```bash
+python scripts/build_packages.py   # both ZIPs and metadata.json, into dist/
 ```
 
 ## Repository Structure
 
-```
-flexviz/
-├── plugins/com_github_aightech_flexviz/  # KiCad plugin (installed to KiCad)
-│   ├── __init__.py          # Plugin registration
-│   ├── plugin.py            # ActionPlugin classes
-│   ├── kicad_parser.py      # .kicad_pcb file parser
-│   ├── geometry.py          # Board geometry extraction
-│   ├── markers.py           # Fold marker detection
-│   ├── bend_transform.py    # 3D transformation
-│   ├── mesh.py              # Triangle mesh generation
-│   ├── viewer.py            # wxPython + OpenGL viewer
-│   ├── step_export.py       # STEP CAD export
-│   ├── step_writer.py       # Pure Python STEP file writer
-│   └── resources/           # Icons
-├── tests/                   # Unit tests (346 tests)
-├── docs/                    # Documentation
-│   └── math/                # Mathematical docs with matplotlib plots
-└── install.sh               # Installation script
-```
+`plugins/com_github_aightech_flexviz/` holds one code base for two KiCad plugin systems:
+
+| Files | Used by |
+|---|---|
+| `__init__.py`, `plugin.py`, `fold_placer.py` | Classic (SWIG) plugin, in-process, KiCad 7-10 |
+| `plugin.json`, `requirements.txt`, `ipc_*.py` | IPC plugin, separate process, the only kind KiCad 11 loads |
+| everything else | Both |
+
+Other folders: `tests/`, `docs/` (user docs, and `docs/math/` with plots), `scripts/` (packaging, profiling), `.github/workflows/` (tests on all platforms).
+
+Code must run on Python 3.9 (KiCad on macOS): no `X | None` in annotations. Modules import each other relatively first and fall back to absolute imports, because IPC scripts and tests run without the package.
 
 ## Architecture
 
@@ -68,19 +66,21 @@ flexviz/
 
 1. **kicad_parser.py**: S-expression tokenizer/parser that reads `.kicad_pcb` files into an `SExpr` tree structure. The `KiCadPCB` class wraps this with convenience methods.
 
+   `board_shapes.py` turns every kind of Edge.Cuts shape into closed contours.
+
 2. **geometry.py**: Extracts board geometry (outline, traces, pads, components) from parsed PCB data into a `BoardGeometry` dataclass.
 
 3. **markers.py**: Detects fold markers from a configurable User layer (default: User.1). Uses dimension-first detection: starts from each dimension's start point and finds the containing parallel line pair. This avoids mismatch when markers are close together. Fold axis direction is normalized for consistency (horizontal folds: +X, vertical folds: +Y) to ensure parallel folds have consistent perpendicular directions.
 
 4. **bend_transform.py**: Transforms 2D flat geometry into 3D bent geometry using recipe-based fold application. Each region has a fold_recipe specifying which folds affect it and how (IN_ZONE or AFTER).
 
-5. **mesh.py**: Generates triangle meshes for board outline, traces, and pads. Handles subdivision of geometry crossing bend zones for smooth curves.
+5. **mesh.py**: Builds each display layer. `board_mesh.py` and `trace_mesh.py` split their work into an angle-independent part and a fast transform, so changing an angle does not triangulate again. `polygon_ops.py` and `triangulation.py` hold the 2D geometry.
 
 6. **viewer.py**: wxPython + OpenGL viewer window (`FlexViewerFrame`). Uses `wx.glcanvas` for rendering - no external 3D libraries needed since these are bundled with KiCad.
 
-7. **plugin.py**: KiCad `ActionPlugin` registration. Three actions: Test, Create Fold, Open Viewer.
+7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it.
 
-8. **step_export.py**: Exports bent geometry to STEP format. Uses `step_writer.py` (pure Python, no external dependencies) to create true B-Rep CAD solids with PLANE and CYLINDRICAL_SURFACE primitives.
+8. **step_export.py**: Built-in STEP export through `step_writer.py` (pure Python). `step_export_ocp.py` is an optional exporter based on build123d.
 
 ### KiCad Plugin Entry Point
 

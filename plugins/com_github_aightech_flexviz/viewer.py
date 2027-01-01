@@ -977,7 +977,8 @@ class FlexViewerFrame(wx.Frame):
         self.canvas = GLCanvas(splitter)
 
         # Right panel - controls (two columns)
-        control_panel = wx.Panel(splitter)
+        control_panel = wx.ScrolledWindow(splitter)
+        control_panel.SetScrollRate(10, 10)
         control_columns = wx.BoxSizer(wx.HORIZONTAL)
 
         # Left column - Fold angles
@@ -1065,8 +1066,7 @@ class FlexViewerFrame(wx.Frame):
         self.spin_subdivisions = wx.SpinCtrl(
             control_panel,
             value=str(self.config.bend_subdivisions),
-            min=1, max=32,
-            size=(50, -1)
+            min=1, max=32
         )
         self.spin_subdivisions.SetToolTip("Number of segments in bend zones (higher = smoother curves)")
         self.spin_subdivisions.Bind(wx.EVT_SPINCTRL, self.on_settings_changed)
@@ -1077,7 +1077,7 @@ class FlexViewerFrame(wx.Frame):
         # Marker layer selection
         marker_sizer = wx.BoxSizer(wx.HORIZONTAL)
         marker_sizer.Add(wx.StaticText(control_panel, label="Marker layer:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
-        self.choice_marker_layer = wx.Choice(control_panel, choices=self.available_layers, size=(80, -1))
+        self.choice_marker_layer = wx.Choice(control_panel, choices=self.available_layers)
         self.choice_marker_layer.SetToolTip("Layer containing fold marker lines and dimensions")
         if self.config.marker_layer in self.available_layers:
             self.choice_marker_layer.SetSelection(self.available_layers.index(self.config.marker_layer))
@@ -1099,8 +1099,7 @@ class FlexViewerFrame(wx.Frame):
         self.spin_stiffener_thickness = wx.SpinCtrlDouble(
             control_panel,
             value=str(self.config.stiffener_thickness),
-            min=0.0, max=2.0, inc=0.1,
-            size=(60, -1)
+            min=0.0, max=2.0, inc=0.1
         )
         self.spin_stiffener_thickness.SetDigits(2)
         self.spin_stiffener_thickness.SetToolTip("Thickness of stiffener material in mm (typically 0.1-0.3mm)")
@@ -1113,7 +1112,7 @@ class FlexViewerFrame(wx.Frame):
         layer_choices_with_none = ["(none)"] + self.available_layers
         stiff_top_sizer = wx.BoxSizer(wx.HORIZONTAL)
         stiff_top_sizer.Add(wx.StaticText(control_panel, label="Top layer:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
-        self.choice_stiffener_layer_top = wx.Choice(control_panel, choices=layer_choices_with_none, size=(80, -1))
+        self.choice_stiffener_layer_top = wx.Choice(control_panel, choices=layer_choices_with_none)
         self.choice_stiffener_layer_top.SetToolTip("Layer containing stiffener outlines for top side of PCB")
         if self.config.stiffener_layer_top and self.config.stiffener_layer_top in self.available_layers:
             self.choice_stiffener_layer_top.SetSelection(self.available_layers.index(self.config.stiffener_layer_top) + 1)
@@ -1126,7 +1125,7 @@ class FlexViewerFrame(wx.Frame):
         # Bottom stiffener layer
         stiff_bottom_sizer = wx.BoxSizer(wx.HORIZONTAL)
         stiff_bottom_sizer.Add(wx.StaticText(control_panel, label="Bottom layer:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
-        self.choice_stiffener_layer_bottom = wx.Choice(control_panel, choices=layer_choices_with_none, size=(80, -1))
+        self.choice_stiffener_layer_bottom = wx.Choice(control_panel, choices=layer_choices_with_none)
         self.choice_stiffener_layer_bottom.SetToolTip("Layer containing stiffener outlines for bottom side of PCB")
         if self.config.stiffener_layer_bottom and self.config.stiffener_layer_bottom in self.available_layers:
             self.choice_stiffener_layer_bottom.SetSelection(self.available_layers.index(self.config.stiffener_layer_bottom) + 1)
@@ -1175,7 +1174,7 @@ class FlexViewerFrame(wx.Frame):
         btn_reset.Bind(wx.EVT_BUTTON, self.on_reset_view)
         btn_sizer.Add(btn_reset, 1, wx.ALL, 3)
 
-        right_column.Add(btn_sizer, 0, wx.EXPAND | wx.ALL, 2)
+        left_column.Add(btn_sizer, 0, wx.EXPAND | wx.ALL, 2)
 
         # Export buttons - row 1
         export_sizer = wx.BoxSizer(wx.HORIZONTAL)
@@ -1190,7 +1189,7 @@ class FlexViewerFrame(wx.Frame):
         btn_export_stl.Bind(wx.EVT_BUTTON, self.on_export_stl)
         export_sizer.Add(btn_export_stl, 1, wx.ALL, 3)
 
-        right_column.Add(export_sizer, 0, wx.EXPAND | wx.ALL, 2)
+        left_column.Add(export_sizer, 0, wx.EXPAND | wx.ALL, 2)
 
         # Export buttons - row 2 (STEP)
         export_sizer2 = wx.BoxSizer(wx.HORIZONTAL)
@@ -1200,13 +1199,13 @@ class FlexViewerFrame(wx.Frame):
         btn_export_step.Bind(wx.EVT_BUTTON, self.on_export_step)
         export_sizer2.Add(btn_export_step, 1, wx.ALL, 3)
 
-        right_column.Add(export_sizer2, 0, wx.EXPAND | wx.ALL, 2)
+        left_column.Add(export_sizer2, 0, wx.EXPAND | wx.ALL, 2)
 
         # Save settings button
         btn_save_settings = wx.Button(control_panel, label="Save Settings")
         btn_save_settings.SetToolTip("Save current settings to PCB config file for future sessions")
         btn_save_settings.Bind(wx.EVT_BUTTON, self.on_save_settings)
-        right_column.Add(btn_save_settings, 0, wx.ALL | wx.EXPAND, 5)
+        left_column.Add(btn_save_settings, 0, wx.ALL | wx.EXPAND, 5)
 
         # Help text
         help_text = wx.StaticText(control_panel, label=(
@@ -1215,7 +1214,7 @@ class FlexViewerFrame(wx.Frame):
             "  Middle drag: Pan\n"
             "  Scroll: Zoom"
         ))
-        right_column.Add(help_text, 0, wx.ALL, 5)
+        left_column.Add(help_text, 0, wx.ALL, 5)
 
         # Add right column to control_columns
         control_columns.Add(right_column, 1, wx.EXPAND)
@@ -1224,8 +1223,12 @@ class FlexViewerFrame(wx.Frame):
 
         # Set up splitter
         splitter.SplitVertically(self.canvas, control_panel)
-        splitter.SetSashPosition(700)
-        splitter.SetMinimumPaneSize(350)
+        splitter.SetMinimumPaneSize(200)
+        splitter.SetSashGravity(1.0)  # extra width goes to the 3D view
+        scrollbar = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self)
+        controls_width = control_columns.GetMinSize().width + max(scrollbar, 0) + 10
+        self.SetClientSize(700 + controls_width, 720)
+        splitter.SetSashPosition(-controls_width)
 
     def update_mesh(self):
         """Regenerate all layer meshes with current fold angles.
@@ -1758,6 +1761,7 @@ class FlexViewerFrame(wx.Frame):
         self.fold_sliders = []
         self._add_fold_controls()
         self.fold_panel.Layout()
+        self.fold_panel.FitInside()
 
     def _add_fold_controls(self):
         """Create one angle control per fold, or a hint when there are none."""

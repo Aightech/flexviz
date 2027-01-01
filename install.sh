@@ -32,6 +32,7 @@ detect_ipc_plugin_dir() {
     # IPC API plugins live in <kicad_data>/<version>/plugins/
     # (same root as SWIG but different subdirectory)
     local KICAD_DIRS=(
+        "$HOME/.local/share/kicad/11.0/plugins"
         "$HOME/.local/share/kicad/10.0/plugins"
         "$HOME/.local/share/kicad/9.0/plugins"
     )
@@ -59,7 +60,7 @@ fi
 # Choose installation mode
 echo "Installation modes:"
 echo "  [1] SWIG (classic)  - In-process plugin via __init__.py (KiCad 7-10)"
-echo "  [2] IPC API (new)   - Out-of-process plugin via plugin.json (KiCad 9-10+)"
+echo "  [2] IPC API (new)   - Out-of-process plugin via plugin.json (KiCad 9 and later; the only kind KiCad 11 loads)"
 echo "  [3] Both            - Install to both locations"
 echo ""
 read -p "Choose mode [1/2/3] (default: 1): " -n 1 -r MODE
