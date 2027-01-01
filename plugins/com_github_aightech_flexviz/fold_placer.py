@@ -15,9 +15,13 @@ import pcbnew
 import wx
 
 try:
-    from .fold_math import compute_fold_marker_geometry
+    from .config import FlexConfig
+    from .fold_dialog import FoldParametersDialog
+    from .fold_math import compute_fold_marker_geometry, format_angle
 except ImportError:
-    from fold_math import compute_fold_marker_geometry
+    from config import FlexConfig
+    from fold_dialog import FoldParametersDialog
+    from fold_math import compute_fold_marker_geometry, format_angle
 
 
 # KiCad internal units are nanometers
@@ -35,113 +39,17 @@ def iu_to_mm(iu):
     return iu / IU_PER_MM
 
 
-class FoldParametersDialog(wx.Dialog):
-    """Simple dialog for fold angle and radius - points come from selection."""
-
-    def __init__(self, parent, line_length_mm):
-        super().__init__(parent, title="Fold Parameters",
-                         style=wx.DEFAULT_DIALOG_STYLE)
-
-        self.angle = 90.0
-        self.radius = 1.0
-
-        panel = wx.Panel(self)
-        main_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        # Show the detected line info
-        info = wx.StaticText(
-            panel,
-            label=f"Fold line detected: {line_length_mm:.1f} mm"
-        )
-        font = info.GetFont()
-        font.SetWeight(wx.FONTWEIGHT_BOLD)
-        info.SetFont(font)
-        main_sizer.Add(info, 0, wx.ALL, 10)
-
-        # Angle
-        angle_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        angle_label = wx.StaticText(panel, label="Fold Angle:")
-        self.angle_ctrl = wx.SpinCtrlDouble(panel, value="90", min=-180, max=180, inc=5)
-        self.angle_ctrl.SetDigits(1)
-        angle_unit = wx.StaticText(panel, label="degrees")
-        angle_sizer.Add(angle_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
-        angle_sizer.Add(self.angle_ctrl, 1, wx.RIGHT, 5)
-        angle_sizer.Add(angle_unit, 0, wx.ALIGN_CENTER_VERTICAL)
-        main_sizer.Add(angle_sizer, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
-
-        main_sizer.AddSpacer(10)
-
-        # Radius
-        radius_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        radius_label = wx.StaticText(panel, label="Bend Radius:")
-        self.radius_ctrl = wx.SpinCtrlDouble(panel, value="1.0", min=0.1, max=50, inc=0.5)
-        self.radius_ctrl.SetDigits(2)
-        radius_unit = wx.StaticText(panel, label="mm")
-        radius_sizer.Add(radius_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
-        radius_sizer.Add(self.radius_ctrl, 1, wx.RIGHT, 5)
-        radius_sizer.Add(radius_unit, 0, wx.ALIGN_CENTER_VERTICAL)
-        main_sizer.Add(radius_sizer, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
-
-        main_sizer.AddSpacer(5)
-
-        # Zone width (calculated, read-only)
-        self.zone_label = wx.StaticText(panel, label="Bend zone: 1.57 mm")
-        self.zone_label.SetForegroundColour(wx.Colour(100, 100, 100))
-        main_sizer.Add(self.zone_label, 0, wx.LEFT | wx.RIGHT, 10)
-
-        main_sizer.AddSpacer(10)
-
-        # Help text
-        help_text = wx.StaticText(
-            panel,
-            label="+ angle = fold toward you\n"
-                  "- angle = fold away from you"
-        )
-        help_text.SetForegroundColour(wx.Colour(100, 100, 100))
-        main_sizer.Add(help_text, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # Buttons
-        btn_sizer = wx.StdDialogButtonSizer()
-        ok_btn = wx.Button(panel, wx.ID_OK, "Create")
-        cancel_btn = wx.Button(panel, wx.ID_CANCEL)
-        btn_sizer.AddButton(ok_btn)
-        btn_sizer.AddButton(cancel_btn)
-        btn_sizer.Realize()
-        main_sizer.Add(btn_sizer, 0, wx.EXPAND | wx.ALL, 10)
-
-        panel.SetSizer(main_sizer)
-        main_sizer.Fit(self)
-        self.Centre()
-
-        # Bind events
-        self.angle_ctrl.Bind(wx.EVT_SPINCTRLDOUBLE, self._on_change)
-        self.radius_ctrl.Bind(wx.EVT_SPINCTRLDOUBLE, self._on_change)
-        self._update_zone_display()
-
-    def _on_change(self, event):
-        self._update_zone_display()
-
-    def _update_zone_display(self):
-        angle = abs(self.angle_ctrl.GetValue())
-        radius = self.radius_ctrl.GetValue()
-        if angle > 0.1:
-            zone = radius * math.radians(angle)
-            self.zone_label.SetLabel(f"Bend zone: {zone:.2f} mm")
-        else:
-            self.zone_label.SetLabel("Bend zone: -- (flat)")
-
-    def get_result(self):
-        return self.angle_ctrl.GetValue(), self.radius_ctrl.GetValue()
-
-
 class FoldMarkerCreator:
     """Creates fold marker geometry on the PCB."""
 
-    MARKER_LAYER = pcbnew.User_1
     LINE_WIDTH_MM = 0.15
 
     def __init__(self, board):
         self.board = board
+        # Draw where the viewer looks for folds, e.g. "User.3" -> pcbnew.User_3
+        path = board.GetFileName()
+        config = FlexConfig.load_for_pcb(path) if path else FlexConfig()
+        self.marker_layer = getattr(pcbnew, config.marker_layer.replace(".", "_"), pcbnew.User_1)
 
     def create_fold_marker(self, point_a, point_b, angle_degrees, radius_mm):
         """Create a fold marker with two parallel lines and a dimension."""
@@ -161,7 +69,7 @@ class FoldMarkerCreator:
         created_items.append(line2)
 
         # Create dimension annotation
-        offset = mm_to_iu(geom.zone_width / 2) if geom.zone_width else 0
+        offset = geom.zone_width / 2  # already in KiCad units
         dim = self._create_dimension(point_a, point_b, angle_degrees, offset)
         if dim:
             created_items.append(dim)
@@ -177,7 +85,7 @@ class FoldMarkerCreator:
         line.SetShape(pcbnew.SHAPE_T_SEGMENT)
         line.SetStart(pcbnew.VECTOR2I(int(start[0]), int(start[1])))
         line.SetEnd(pcbnew.VECTOR2I(int(end[0]), int(end[1])))
-        line.SetLayer(self.MARKER_LAYER)
+        line.SetLayer(self.marker_layer)
         line.SetWidth(mm_to_iu(self.LINE_WIDTH_MM))
 
         try:
@@ -202,10 +110,6 @@ class FoldMarkerCreator:
             if length < 1:
                 return None
         
-            perp_x = -dy / length
-            perp_y = dx / length
-
-            dim_offset = offset + mm_to_iu(2.0)
             text_pos_x = int(mid_x + dx)
             text_pos_y = int(mid_y + dy)
 
@@ -213,11 +117,10 @@ class FoldMarkerCreator:
             dim = pcbnew.PCB_DIM_LEADER(self.board)
             dim.SetStart(pcbnew.VECTOR2I(int(mid_x), int(mid_y)))
             dim.SetEnd(pcbnew.VECTOR2I(text_pos_x, text_pos_y))
-            dim.SetLayer(self.MARKER_LAYER)
+            dim.SetLayer(self.marker_layer)
 
-            angle_text = f"{angle_degrees:.0f}°"
             dim.SetOverrideTextEnabled(True)
-            dim.SetOverrideText(angle_text)
+            dim.SetOverrideText(format_angle(angle_degrees))
 
             # Explicitly set the text position
             dim.SetTextPos(pcbnew.VECTOR2I(text_pos_x, text_pos_y))
@@ -246,12 +149,12 @@ class FoldMarkerCreator:
             text_offset = offset + mm_to_iu(1.5)
 
             text = pcbnew.PCB_TEXT(self.board)
-            text.SetText(f"{angle_degrees:+.1f}")
+            text.SetText(format_angle(angle_degrees))
             text.SetPosition(pcbnew.VECTOR2I(
                 int(mid_x + perp_x * text_offset),
                 int(mid_y + perp_y * text_offset)
             ))
-            text.SetLayer(self.MARKER_LAYER)
+            text.SetLayer(self.marker_layer)
             text.SetTextSize(pcbnew.VECTOR2I(mm_to_iu(1.5), mm_to_iu(1.5)))
 
             angle_rad = math.atan2(dy, dx)

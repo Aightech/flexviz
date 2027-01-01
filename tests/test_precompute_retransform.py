@@ -357,7 +357,7 @@ class TestFullPipeline:
         # Precompute + retransform
         precomputed = precompute_all_layers(board, markers, num_bend_subdivisions=4)
         result = retransform_all_layers(
-            precomputed, board, active_regions, markers,
+            precomputed, board, markers,
             num_bend_subdivisions=4, apply_bend=True,
         )
 
@@ -385,7 +385,7 @@ class TestFullPipeline:
 
         # Retransform
         result = retransform_all_layers(
-            precomputed, board, active_regions, markers,
+            precomputed, board, markers,
             num_bend_subdivisions=4, apply_bend=True,
         )
 
@@ -403,7 +403,7 @@ class TestFullPipeline:
         precomputed = precompute_all_layers(board, markers)
         regions, active_regions = compute_regions(board, markers, apply_bend=True)
         result = retransform_all_layers(
-            precomputed, board, active_regions, markers,
+            precomputed, board, markers,
         )
 
         std_board = build_board_layer(board, markers, 1.0, 1, False, True)
@@ -416,7 +416,7 @@ class TestFullPipeline:
         precomputed = precompute_all_layers(board, markers)
         regions, active_regions = compute_regions(board, markers, apply_bend=True)
         result = retransform_all_layers(
-            precomputed, board, active_regions, markers,
+            precomputed, board, markers,
         )
 
         expected_keys = {'board', 'traces', 'pads', 'components', '3d_models', 'stiffeners'}
@@ -450,7 +450,7 @@ class TestFullPipeline:
             std_board = build_board_layer(board, markers, 1.0, 4, False, True)
 
             result = retransform_all_layers(
-                precomputed, board, active_regions, markers,
+                precomputed, board, markers,
                 num_bend_subdivisions=4, apply_bend=True,
             )
 

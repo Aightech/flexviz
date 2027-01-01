@@ -30,6 +30,11 @@ class FoldMarkerGeometry:
     perp: tuple[float, float]       # Unit perpendicular vector
 
 
+def format_angle(angle_degrees: float) -> str:
+    """Angle as written on the board: up to two decimals, none when whole."""
+    return f"{round(angle_degrees, 2):g}°"
+
+
 def compute_fold_marker_geometry(
     point_a: tuple[float, float],
     point_b: tuple[float, float],
@@ -83,7 +88,7 @@ def compute_fold_marker_geometry(
     dim_start = (mid_x, mid_y)
     dim_end = (mid_x + dx, mid_y + dy)
 
-    angle_text = f"{angle_degrees:.0f}°"
+    angle_text = format_angle(angle_degrees)
 
     # Fallback text position (offset perpendicular from midpoint)
     text_offset = offset + length * 0.05  # Small extra spacing

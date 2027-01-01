@@ -12,7 +12,6 @@ from markers import (
     associate_dimensions,
     create_fold_marker,
     detect_fold_markers,
-    sort_markers_by_position,
     _line_angle,
     _line_midpoint,
     _line_length,
@@ -360,58 +359,6 @@ class TestDetectFoldMarkers:
         assert len(markers) == 0
 
 
-class TestSortMarkers:
-    """Tests for marker sorting."""
-
-    def test_sort_by_x(self):
-        """Test sorting markers by X position."""
-        line1a = GraphicLine(10, 0, 10, 30, "User.1")
-        line1b = GraphicLine(15, 0, 15, 30, "User.1")
-        line2a = GraphicLine(50, 0, 50, 30, "User.1")
-        line2b = GraphicLine(55, 0, 55, 30, "User.1")
-
-        marker1 = create_fold_marker(line1a, line1b, 90)
-        marker2 = create_fold_marker(line2a, line2b, 45)
-
-        # Pass in reverse order
-        sorted_markers = sort_markers_by_position([marker2, marker1], axis='x')
-
-        assert sorted_markers[0].center[0] < sorted_markers[1].center[0]
-
-    def test_sort_by_y(self):
-        """Test sorting markers by Y position."""
-        line1a = GraphicLine(0, 10, 30, 10, "User.1")
-        line1b = GraphicLine(0, 15, 30, 15, "User.1")
-        line2a = GraphicLine(0, 50, 30, 50, "User.1")
-        line2b = GraphicLine(0, 55, 30, 55, "User.1")
-
-        marker1 = create_fold_marker(line1a, line1b, 90)
-        marker2 = create_fold_marker(line2a, line2b, 45)
-
-        sorted_markers = sort_markers_by_position([marker2, marker1], axis='y')
-
-        assert sorted_markers[0].center[1] < sorted_markers[1].center[1]
-
-    def test_sort_auto_axis(self):
-        """Test automatic axis detection for sorting."""
-        # Markers spread more along X axis
-        line1a = GraphicLine(10, 0, 10, 10, "User.1")
-        line1b = GraphicLine(15, 0, 15, 10, "User.1")
-        line2a = GraphicLine(100, 0, 100, 10, "User.1")
-        line2b = GraphicLine(105, 0, 105, 10, "User.1")
-
-        marker1 = create_fold_marker(line1a, line1b, 90)
-        marker2 = create_fold_marker(line2a, line2b, 45)
-
-        sorted_markers = sort_markers_by_position([marker2, marker1], axis='auto')
-
-        # Should sort by X since that has more variation
-        assert sorted_markers[0].center[0] < sorted_markers[1].center[0]
-
-    def test_sort_empty_list(self):
-        """Test sorting empty list."""
-        result = sort_markers_by_position([])
-        assert result == []
 
 
 class TestAngleParsingEdgeCases:

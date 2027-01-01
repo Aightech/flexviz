@@ -97,7 +97,7 @@ class OpenViewerAction(pcbnew.ActionPlugin):
                         # Trigger refresh to reload PCB data
                         _viewer_frame.on_refresh(None)
                         return
-                except (RuntimeError, wx.PyDeadObjectError):
+                except RuntimeError:
                     # Window was destroyed, clear reference
                     _viewer_frame = None
 
@@ -110,7 +110,7 @@ class OpenViewerAction(pcbnew.ActionPlugin):
                 check_opengl_available()
                 return
 
-            from .kicad_parser import KiCadPCB
+            from .swig_board import read_open_board
             from .markers import detect_fold_markers
             from .geometry import extract_geometry
             from .viewer import FlexViewerFrame
@@ -135,16 +135,8 @@ class OpenViewerAction(pcbnew.ActionPlugin):
                 )
                 return
 
-            # Save current board state so we read the latest positions
-            # (KiCad may have unsaved changes that differ from the file on disk)
-            try:
-                pcbnew.SaveBoard(board_path, board)
-            except Exception:
-                pass  # If save fails, proceed with file on disk
-
-            # Parse the board
             from .config import FlexConfig
-            pcb = KiCadPCB.load(board_path)
+            pcb = read_open_board(pcbnew, board_path)
             geom = extract_geometry(pcb)
             config = FlexConfig.load_for_pcb(board_path)
             markers = detect_fold_markers(pcb, layer=config.marker_layer)

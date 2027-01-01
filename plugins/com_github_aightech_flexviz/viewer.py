@@ -134,10 +134,11 @@ try:
                         precompute_all_layers, retransform_all_layers)
     from .bend_transform import FoldDefinition, create_fold_definitions
     from .geometry import BoardGeometry, extract_geometry
-    from .markers import FoldMarker, detect_fold_markers
+    from .markers import angles_after_refresh, detect_fold_markers
     from .config import FlexConfig, FLEX_THICKNESS_PRESETS, STIFFENER_THICKNESS_PRESETS
     from .kicad_parser import KiCadPCB
     from .stiffener import extract_stiffeners
+    from .swig_board import read_open_board
     from .validation import validate_design, get_fold_radius_status, ValidationResult
 except ImportError:
     from mesh import (Mesh, create_board_geometry_mesh, create_board_layer_meshes,
@@ -147,10 +148,11 @@ except ImportError:
                        precompute_all_layers, retransform_all_layers)
     from bend_transform import FoldDefinition, create_fold_definitions
     from geometry import BoardGeometry, extract_geometry
-    from markers import FoldMarker, detect_fold_markers
+    from markers import angles_after_refresh, detect_fold_markers
     from config import FlexConfig, FLEX_THICKNESS_PRESETS, STIFFENER_THICKNESS_PRESETS
     from kicad_parser import KiCadPCB
     from stiffener import extract_stiffeners
+    from swig_board import read_open_board
     from validation import validate_design, get_fold_radius_status, ValidationResult
 
 try:
@@ -943,6 +945,7 @@ class FlexViewerFrame(wx.Frame):
         self.fold_markers = fold_markers or []
         self.folds = create_fold_definitions(self.fold_markers)
         self.fold_sliders = []
+        self._board_angles = [m.angle_degrees for m in self.fold_markers]
 
         # Precomputed mesh data for fast angle-only updates
         self._precomputed = None
@@ -1023,20 +1026,7 @@ class FlexViewerFrame(wx.Frame):
         self.fold_panel = control_panel  # Store reference for refresh
         self.fold_sizer = fold_sizer  # Store reference for refresh
 
-        for i, marker in enumerate(self.fold_markers):
-            slider = FoldSlider(
-                control_panel,
-                i,
-                marker.angle_degrees,
-                self.on_fold_angle_changed,
-                angle_label=getattr(marker, 'angle_label', '')
-            )
-            self.fold_sliders.append(slider)
-            fold_sizer.Add(slider, 0, wx.EXPAND | wx.ALL, 5)
-
-        if not self.fold_markers:
-            no_folds_label = wx.StaticText(control_panel, label="No fold markers found.\nAdd markers on User.1 layer.")
-            fold_sizer.Add(no_folds_label, 0, wx.ALL, 10)
+        self._add_fold_controls()
 
         left_column.Add(fold_sizer, 0, wx.EXPAND | wx.ALL, 5)
         control_columns.Add(left_column, 0, wx.EXPAND)
@@ -1438,43 +1428,33 @@ class FlexViewerFrame(wx.Frame):
         self.run_validation(stiffeners)
 
     def _update_stiffener_status(self):
-        """Update stiffener status label and return stiffener list."""
-        stiffeners = None
-        show_stiffeners = self.cb_stiffeners.GetValue() if hasattr(self, 'cb_stiffeners') else True
+        """Return the board's stiffeners and describe them in the settings panel.
 
-        if hasattr(self, 'label_stiffener_status'):
-            if not self.pcb:
-                self.label_stiffener_status.SetLabel("(No PCB loaded)")
-                self.label_stiffener_status.SetForegroundColour(wx.Colour(128, 128, 128))
-            elif not self.config.has_stiffener:
-                self.label_stiffener_status.SetLabel("(Set thickness > 0)")
-                self.label_stiffener_status.SetForegroundColour(wx.Colour(128, 128, 128))
-            elif not show_stiffeners:
-                self.label_stiffener_status.SetLabel("(Display disabled)")
-                self.label_stiffener_status.SetForegroundColour(wx.Colour(128, 128, 128))
-            else:
-                stiffeners = extract_stiffeners(self.pcb, self.config)
-                if stiffeners:
-                    top_count = sum(1 for s in stiffeners if s.side == "top")
-                    bottom_count = sum(1 for s in stiffeners if s.side == "bottom")
-                    parts = []
-                    if top_count > 0:
-                        parts.append(f"{top_count} top")
-                    if bottom_count > 0:
-                        parts.append(f"{bottom_count} bottom")
-                    self.label_stiffener_status.SetLabel(f"Found: {', '.join(parts)}")
-                    self.label_stiffener_status.SetForegroundColour(wx.Colour(0, 128, 0))
-                else:
-                    layers = []
-                    if self.config.stiffener_layer_top:
-                        layers.append(self.config.stiffener_layer_top)
-                    if self.config.stiffener_layer_bottom:
-                        layers.append(self.config.stiffener_layer_bottom)
-                    self.label_stiffener_status.SetLabel(f"No shapes on {', '.join(layers)}")
-                    self.label_stiffener_status.SetForegroundColour(wx.Colour(200, 100, 0))
-        elif self.pcb and self.config.has_stiffener and show_stiffeners:
+        Hidden stiffeners are returned too: they still matter for validation,
+        and must be ready when the user shows them again.
+        """
+        grey, green, orange = (128, 128, 128), (0, 128, 0), (200, 100, 0)
+        stiffeners = []
+        if not self.pcb:
+            text, colour = "(No PCB loaded)", grey
+        elif not self.config.has_stiffener:
+            text, colour = "(Set thickness > 0)", grey
+        else:
             stiffeners = extract_stiffeners(self.pcb, self.config)
+            if not self.cb_stiffeners.GetValue():
+                text, colour = "(Display disabled)", grey
+            elif stiffeners:
+                counts = [(side, sum(1 for s in stiffeners if s.side == side))
+                          for side in ("top", "bottom")]
+                text = "Found: " + ", ".join(f"{n} {side}" for side, n in counts if n)
+                colour = green
+            else:
+                layers = [self.config.stiffener_layer_top, self.config.stiffener_layer_bottom]
+                text = f"No shapes on {', '.join(l for l in layers if l)}"
+                colour = orange
 
+        self.label_stiffener_status.SetLabel(text)
+        self.label_stiffener_status.SetForegroundColour(wx.Colour(*colour))
         return stiffeners
 
     def on_fold_angle_changed(self, fold_index: int, angle: float):
@@ -1519,7 +1499,6 @@ class FlexViewerFrame(wx.Frame):
         bend_enabled = self.cb_bend.GetValue() if hasattr(self, 'cb_bend') else True
         pcb_dir = os.path.dirname(self.pcb_filepath) if self.pcb_filepath else None
         num_subs = self.config.bend_subdivisions if hasattr(self, 'config') else 1
-        debug_reg = self.cb_debug_regions.GetValue() if hasattr(self, 'cb_debug_regions') else False
         board = self.board_geometry
         markers = list(self.fold_markers)
         pcb = self.pcb
@@ -1547,23 +1526,20 @@ class FlexViewerFrame(wx.Frame):
         self._mesh_generation += 1
         generation = self._mesh_generation
 
+        # Hidden layers keep their old shape, so they must be rebuilt when shown
+        self._layers_built = {name for name, visible in visibility.items() if visible}
+
         viewer_self = self
 
         def background_retransform():
             try:
-                # Compute active_regions for pads/components/stiffeners rebuild
-                regions, active_regions = compute_regions(
-                    board, markers, num_subs, bend_enabled
-                )
-
                 meshes = retransform_all_layers(
-                    precomputed, board, active_regions, markers,
+                    precomputed, board, markers,
                     num_bend_subdivisions=num_subs,
                     apply_bend=bend_enabled,
                     stiffeners=stiffeners,
                     pcb_dir=pcb_dir,
                     pcb=pcb,
-                    debug_regions=debug_reg,
                     visibility=visibility,
                 )
 
@@ -1577,6 +1553,8 @@ class FlexViewerFrame(wx.Frame):
                             n, m, visibility.get(n, False)
                         )
                     wx.CallAfter(_deliver)
+                if generation == viewer_self._mesh_generation:
+                    viewer_self._set_status("Ready")
             except Exception as e:
                 print(f"Warning: retransform failed, falling back to full rebuild: {e}")
                 wx.CallAfter(viewer_self.update_mesh)
@@ -1788,55 +1766,60 @@ class FlexViewerFrame(wx.Frame):
         if marker_idx >= 0 and marker_idx < len(self.available_layers):
             self.config.marker_layer = self.available_layers[marker_idx]
 
-        # Auto-save settings if we have a PCB filepath
-        if self.pcb_filepath:
-            try:
-                self.config.save_for_pcb(self.pcb_filepath)
-            except Exception:
-                pass  # Silently ignore save errors during auto-save
+        self._autosave_settings()
 
         # Refresh mesh with new settings
         self.update_mesh()
 
     def on_marker_layer_changed(self, event):
-        """Handle marker layer change - need to re-detect markers."""
-        # Update config
+        """Look for fold markers on the newly chosen layer."""
         marker_idx = self.choice_marker_layer.GetSelection()
-        if marker_idx >= 0 and marker_idx < len(self.available_layers):
+        if 0 <= marker_idx < len(self.available_layers):
             self.config.marker_layer = self.available_layers[marker_idx]
+        self._autosave_settings()
 
-        # Auto-save
-        if self.pcb_filepath:
-            try:
-                self.config.save_for_pcb(self.pcb_filepath)
-            except Exception:
-                pass
-
-        # Re-detect markers on new layer
         if self.pcb:
-            new_markers = detect_fold_markers(self.pcb, layer=self.config.marker_layer)
-
-            # Clear old sliders
-            for slider in self.fold_sliders:
-                slider.Destroy()
-            self.fold_sliders = []
-
-            # Update markers and folds
-            self.fold_markers = new_markers
-            self.folds = create_fold_definitions(new_markers)
-
-            # Create new sliders
-            for i, marker in enumerate(new_markers):
-                slider = FoldSlider(
-                    self.fold_panel, i, marker.angle_degrees,
-                    self.on_fold_angle_changed,
-                    angle_label=getattr(marker, 'angle_label', '')
-                )
-                self.fold_sizer.Add(slider, 0, wx.EXPAND | wx.ALL, 2)
-                self.fold_sliders.append(slider)
-
-            self.fold_panel.Layout()
+            self._set_fold_markers(detect_fold_markers(self.pcb, layer=self.config.marker_layer))
             self.update_mesh()
+
+    def _autosave_settings(self):
+        """Save settings next to the board, if the board has a location."""
+        if not self.pcb_filepath:
+            return
+        try:
+            self.config.save_for_pcb(self.pcb_filepath)
+        except OSError as e:
+            self.SetStatusText(f"Settings not saved: {e}")
+
+    def _set_fold_markers(self, markers, angles=None):
+        """Replace the folds and their controls.
+
+        Args:
+            markers: Fold markers as read from the board
+            angles: Angles to show instead of the board's, one per marker
+        """
+        self._board_angles = [m.angle_degrees for m in markers]
+        for marker, angle in zip(markers, angles or []):
+            marker.angle_degrees = angle
+        self.fold_markers = markers
+        self.folds = create_fold_definitions(markers)
+
+        self.fold_sizer.Clear(delete_windows=True)
+        self.fold_sliders = []
+        self._add_fold_controls()
+        self.fold_panel.Layout()
+
+    def _add_fold_controls(self):
+        """Create one angle control per fold, or a hint when there are none."""
+        for i, marker in enumerate(self.fold_markers):
+            slider = FoldSlider(self.fold_panel, i, marker.angle_degrees,
+                                self.on_fold_angle_changed, angle_label=marker.angle_label)
+            self.fold_sliders.append(slider)
+            self.fold_sizer.Add(slider, 0, wx.EXPAND | wx.ALL, 5)
+        if not self.fold_markers:
+            hint = wx.StaticText(self.fold_panel, label=(
+                f"No fold markers found.\nAdd markers on the {self.config.marker_layer} layer."))
+            self.fold_sizer.Add(hint, 0, wx.ALL, 10)
 
     def on_save_settings(self, event):
         """Save settings to file."""
@@ -1878,76 +1861,33 @@ class FlexViewerFrame(wx.Frame):
                         )
 
     def on_refresh(self, event):
-        """Handle refresh button - reload PCB file from disk."""
+        """Read the board again and redraw it."""
         if not self.pcb_filepath and not self.kicad_ipc:
-            # No file path and no IPC - just update mesh with current data
             self.update_mesh()
             return
-
         try:
-            # Try IPC API first (fastest, no disk I/O)
-            if self.kicad_ipc is not None:
-                try:
-                    board = self.kicad_ipc.get_board()
-                    board_str = board.get_as_string()
-                    self.pcb = KiCadPCB.parse(board_str)
-                except Exception:
-                    # IPC failed — fall through to file-based path
-                    if self.pcb_filepath:
-                        self.pcb = KiCadPCB.load(self.pcb_filepath)
-            else:
-                # SWIG path: save board to disk, then parse
-                try:
-                    import pcbnew
-                    board = pcbnew.GetBoard()
-                    if board:
-                        pcbnew.SaveBoard(self.pcb_filepath, board)
-                except Exception:
-                    pass  # Running outside KiCad or save failed
-                self.pcb = KiCadPCB.load(self.pcb_filepath)
+            self.pcb = self._read_current_board()
             self.board_geometry = extract_geometry(self.pcb)
-            new_markers = detect_fold_markers(self.pcb, layer=self.config.marker_layer)
-
-            # Preserve current fold angles if marker count matches
-            old_angles = [s.get_angle() for s in self.fold_sliders]
-
-            # Update fold markers
-            self.fold_markers = new_markers
-            self.folds = create_fold_definitions(new_markers)
-
-            # Rebuild fold sliders if marker count changed
-            if len(new_markers) != len(self.fold_sliders):
-                # Clear old sliders
-                for slider in self.fold_sliders:
-                    slider.Destroy()
-                self.fold_sliders = []
-
-                # Create new sliders
-                for i, marker in enumerate(new_markers):
-                    slider = FoldSlider(
-                        self.fold_panel, i, marker.angle_degrees,
-                        self.on_fold_angle_changed,
-                        angle_label=getattr(marker, 'angle_label', '')
-                    )
-                    self.fold_sizer.Add(slider, 0, wx.EXPAND | wx.ALL, 2)
-                    self.fold_sliders.append(slider)
-
-                self.fold_panel.Layout()
-            else:
-                # Restore old angles to sliders
-                for i, angle in enumerate(old_angles):
-                    if i < len(self.fold_sliders):
-                        self.fold_sliders[i].set_angle(angle)
-
-            # Update mesh
+            markers = detect_fold_markers(self.pcb, layer=self.config.marker_layer)
+            angles = angles_after_refresh(
+                self._board_angles,
+                [s.get_angle() for s in self.fold_sliders],
+                [m.angle_degrees for m in markers])
+            self._set_fold_markers(markers, angles)
             self.update_mesh()
-
         except Exception as e:
-            wx.MessageBox(
-                f"Error refreshing from file:\n{e}",
-                "Refresh Error",
-                wx.OK | wx.ICON_ERROR
-            )
+            wx.MessageBox(f"Error refreshing the board:\n{e}", "Refresh Error",
+                          wx.OK | wx.ICON_ERROR)
+
+    def _read_current_board(self):
+        """Board as it is in KiCad now, including unsaved edits when possible."""
+        if self.kicad_ipc is not None:
+            return KiCadPCB.parse(self.kicad_ipc.get_board().get_as_string())
+        try:
+            import pcbnew
+        except ImportError:  # running outside KiCad
+            return KiCadPCB.load(self.pcb_filepath)
+        return read_open_board(pcbnew, self.pcb_filepath)
 
     def on_reset_view(self, event):
         """Reset camera to default view."""

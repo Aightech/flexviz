@@ -522,64 +522,55 @@ def precompute_all_layers(board, markers, num_bend_subdivisions=1,
     )
 
 
-def retransform_all_layers(precomputed, board, active_regions, markers,
+def retransform_all_layers(precomputed, board, markers,
                            num_bend_subdivisions=1, apply_bend=True,
                            stiffeners=None, pcb_dir=None, pcb=None,
-                           debug_regions=False, visibility=None):
-    """Fast path: retransform board + traces from precomputed data, rebuild other layers.
+                           visibility=None):
+    """Rebuild layers after a fold angle changed, without splitting the board again.
 
-    For board and traces, this skips the expensive region splitting, subdivision,
-    and triangulation steps — only the 2D→3D vertex transformation is performed.
-
-    Pads, components, stiffeners, and 3D models are rebuilt from scratch (they're fast).
+    Board and traces reuse the precomputed triangulation and only move their
+    vertices. The other layers are rebuilt using the precomputed regions, whose
+    fold recipes refer to the live markers and so see the new angles.
 
     Args:
         precomputed: PrecomputedLayerData from precompute_all_layers()
-        board: BoardGeometry (needed for pads/components/stiffeners)
-        active_regions: Region objects for non-board layers (None if bend disabled)
+        board: BoardGeometry
         markers: Current fold markers with updated angles
         num_bend_subdivisions: Number of bend zone strips
         apply_bend: Whether bending is enabled
         stiffeners: Stiffener objects
         pcb_dir: PCB directory for 3D models
         pcb: KiCadPCB object
-        debug_regions: Debug region coloring
-        visibility: Dict of layer_name -> bool (for skipping invisible layers)
+        visibility: Dict of layer name -> bool. Hidden layers are skipped.
+            None builds every layer.
 
     Returns:
-        Dict of layer_name -> Mesh
+        Dict of layer name -> Mesh, holding only the layers that were built
     """
-    visibility = visibility or {}
-    result = {}
-
-    # Board: fast retransform from precomputed data
-    if precomputed.board:
-        board_mesh = transform_board_mesh(precomputed.board, apply_bend)
-        board_mesh.compute_normals()
-    else:
-        board_mesh = Mesh()
-    result['board'] = board_mesh
-
-    # Traces: fast retransform from precomputed data
-    trace_mesh = Mesh()
-    z_offset = 0.05
-    for td in (precomputed.traces or []):
-        tm = transform_trace_mesh(td, z_offset, pcb_thickness=board.thickness)
-        trace_mesh.merge(tm)
-    trace_mesh.compute_normals()
-    result['traces'] = trace_mesh
-
-    # Pads: full rebuild (fast, no precomputation needed)
-    result['pads'] = build_pads_layer(board, active_regions)
-
-    # Components: full rebuild
-    result['components'] = build_components_layer(board, active_regions)
-
-    # 3D models: full rebuild
-    result['3d_models'] = build_3d_models_layer(board, active_regions, pcb_dir, pcb)
-
-    # Stiffeners: full rebuild
     regions = precomputed.regions
-    result['stiffeners'] = build_stiffeners_layer(board, regions, stiffeners, apply_bend)
+    active_regions = regions if apply_bend else None
 
-    return result
+    def build_board():
+        if not precomputed.board:
+            return Mesh()
+        mesh = transform_board_mesh(precomputed.board, apply_bend)
+        mesh.compute_normals()
+        return mesh
+
+    def build_traces():
+        mesh = Mesh()
+        for trace in precomputed.traces or []:
+            mesh.merge(transform_trace_mesh(trace, 0.05, pcb_thickness=board.thickness))
+        mesh.compute_normals()
+        return mesh
+
+    builders = {
+        'board': build_board,
+        'traces': build_traces,
+        'pads': lambda: build_pads_layer(board, active_regions),
+        'components': lambda: build_components_layer(board, active_regions),
+        '3d_models': lambda: build_3d_models_layer(board, active_regions, pcb_dir, pcb),
+        'stiffeners': lambda: build_stiffeners_layer(board, regions, stiffeners, apply_bend),
+    }
+    return {name: build() for name, build in builders.items()
+            if visibility is None or visibility.get(name, False)}

@@ -16,19 +16,19 @@ PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if PLUGIN_DIR not in sys.path:
     sys.path.insert(0, PLUGIN_DIR)
 
-from fold_math import compute_fold_marker_geometry
+from ipc_common import board_file_path, load_config, require
 
-try:
-    from kipy import KiCad
-    from kipy.board_types import BoardSegment, BoardLayer, LeaderDimension, BoardText
-    from kipy.geometry import Vector2
-    from kipy.util.units import from_mm, to_mm
-    from kipy.proto.common.types.base_types_pb2 import StrokeLineStyle
-except ImportError:
-    print("Error: kicad-python package is required. Install with: pip install kicad-python")
-    sys.exit(1)
+require("kipy", "wx")
 
 import wx
+from kipy import KiCad
+from kipy.board_types import BoardLayer, BoardSegment, LeaderDimension, Pad, Via
+from kipy.geometry import Vector2
+from kipy.proto.common.types.base_types_pb2 import StrokeLineStyle
+from kipy.util.units import from_mm, to_mm
+
+from fold_dialog import FoldParametersDialog
+from fold_math import compute_fold_marker_geometry
 
 
 # ---- Selection helpers -------------------------------------------------------
@@ -49,8 +49,6 @@ def get_selected_line_ipc(board):
 
 def get_selected_points_ipc(board):
     """Get two selected points (pads, vias, etc.) via IPC. Returns ((x,y), (x,y)) in mm or None."""
-    from kipy.board_types import Pad, Via
-
     selection = board.get_selection()
     points = []
 
@@ -72,58 +70,39 @@ def get_selected_points_ipc(board):
     return None
 
 
-# ---- Fold parameter dialog (reuses the same UI as SWIG path) ----------------
+# ---- Marker creation ---------------------------------------------------------
 
-class FoldParametersDialog(wx.Dialog):
-    """Simple dialog for fold angle and radius."""
+def marker_layer(config):
+    """KiCad layer that holds the fold markers, e.g. "User.3" -> BL_User_3."""
+    return getattr(BoardLayer, "BL_" + config.marker_layer.replace(".", "_"), BoardLayer.BL_User_1)
 
-    def __init__(self, parent, line_length_mm):
-        super().__init__(parent, title="Fold Parameters",
-                         style=wx.DEFAULT_DIALOG_STYLE)
-        self.angle = 90.0
-        self.radius = 1.0
 
-        panel = wx.Panel(self)
-        main_sizer = wx.BoxSizer(wx.VERTICAL)
+def create_marker(board, geom, layer):
+    """Add two dotted lines and an angle leader as one undo step; return the items."""
+    def vector(point):
+        return Vector2.from_xy(from_mm(point[0]), from_mm(point[1]))
 
-        info = wx.StaticText(panel, label=f"Fold line detected: {line_length_mm:.1f} mm")
-        main_sizer.Add(info, 0, wx.ALL, 10)
+    def dotted_line(start, end):
+        line = BoardSegment()
+        line.start, line.end, line.layer = vector(start), vector(end), layer
+        line.attributes.stroke.width = from_mm(0.15)
+        line.attributes.stroke.style = StrokeLineStyle.SLS_DOT
+        return line
 
-        grid = wx.FlexGridSizer(3, 2, 5, 10)
+    leader = LeaderDimension()
+    leader.start, leader.end, leader.layer = vector(geom.dim_start), vector(geom.dim_end), layer
+    leader.override_text_enabled = True
+    leader.override_text = geom.angle_text
 
-        grid.Add(wx.StaticText(panel, label="Angle (degrees):"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.spin_angle = wx.SpinCtrlDouble(panel, value="90", min=-360, max=360, inc=5)
-        grid.Add(self.spin_angle, 0, wx.EXPAND)
-
-        grid.Add(wx.StaticText(panel, label="Radius (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.spin_radius = wx.SpinCtrlDouble(panel, value="1.0", min=0.1, max=50, inc=0.5)
-        self.spin_radius.SetDigits(2)
-        grid.Add(self.spin_radius, 0, wx.EXPAND)
-
-        grid.Add(wx.StaticText(panel, label="Zone width:"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.label_zone = wx.StaticText(panel, label="")
-        grid.Add(self.label_zone, 0, wx.EXPAND)
-
-        main_sizer.Add(grid, 0, wx.ALL | wx.EXPAND, 10)
-
-        btn_sizer = self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL)
-        main_sizer.Add(btn_sizer, 0, wx.ALL | wx.EXPAND, 10)
-
-        panel.SetSizer(main_sizer)
-        main_sizer.Fit(self)
-
-        self.spin_angle.Bind(wx.EVT_SPINCTRLDOUBLE, self._update_zone)
-        self.spin_radius.Bind(wx.EVT_SPINCTRLDOUBLE, self._update_zone)
-        self._update_zone(None)
-
-    def _update_zone(self, event):
-        angle_rad = math.radians(abs(self.spin_angle.GetValue()))
-        radius = self.spin_radius.GetValue()
-        zone_w = radius * angle_rad if angle_rad > 0.001 else 0.0
-        self.label_zone.SetLabel(f"{zone_w:.2f} mm")
-
-    def get_result(self):
-        return self.spin_angle.GetValue(), self.spin_radius.GetValue()
+    commit = board.begin_commit()
+    try:
+        created = board.create_items([dotted_line(geom.line1_start, geom.line1_end),
+                                      dotted_line(geom.line2_start, geom.line2_end), leader])
+        board.push_commit(commit, "Create fold marker")
+    except Exception:
+        board.drop_commit(commit)
+        raise
+    return created
 
 
 # ---- Main -------------------------------------------------------------------
@@ -177,37 +156,7 @@ def main():
         wx.MessageBox("Failed to compute fold geometry.", "Create Fold", wx.OK | wx.ICON_ERROR)
         return
 
-    # Create board items via IPC
-    line1 = BoardSegment()
-    line1.start = Vector2.from_xy(from_mm(geom.line1_start[0]), from_mm(geom.line1_start[1]))
-    line1.end = Vector2.from_xy(from_mm(geom.line1_end[0]), from_mm(geom.line1_end[1]))
-    line1.layer = BoardLayer.BL_User_1
-    line1.attributes.stroke.width = from_mm(0.15)
-    line1.attributes.stroke.style = StrokeLineStyle.SLS_DOT
-
-    line2 = BoardSegment()
-    line2.start = Vector2.from_xy(from_mm(geom.line2_start[0]), from_mm(geom.line2_start[1]))
-    line2.end = Vector2.from_xy(from_mm(geom.line2_end[0]), from_mm(geom.line2_end[1]))
-    line2.layer = BoardLayer.BL_User_1
-    line2.attributes.stroke.width = from_mm(0.15)
-    line2.attributes.stroke.style = StrokeLineStyle.SLS_DOT
-
-    # Dimension annotation
-    dim = LeaderDimension()
-    dim.start = Vector2.from_xy(from_mm(geom.dim_start[0]), from_mm(geom.dim_start[1]))
-    dim.end = Vector2.from_xy(from_mm(geom.dim_end[0]), from_mm(geom.dim_end[1]))
-    dim.layer = BoardLayer.BL_User_1
-    dim.override_text_enabled = True
-    dim.override_text = geom.angle_text
-
-    # Create in a single undo transaction
-    commit = board.begin_commit()
-    try:
-        created = board.create_items([line1, line2, dim])
-        board.push_commit(commit, "Create fold marker")
-    except Exception:
-        board.drop_commit(commit)
-        raise
+    created = create_marker(board, geom, marker_layer(load_config(board_file_path(board))))
 
     # Let user position the marker interactively
     if created:

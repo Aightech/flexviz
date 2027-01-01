@@ -665,32 +665,24 @@ def detect_fold_markers(pcb: KiCadPCB, layer: str = FOLD_MARKER_LAYER) -> list[F
     return markers
 
 
-def sort_markers_by_position(
-    markers: list[FoldMarker],
-    axis: str = 'auto'
-) -> list[FoldMarker]:
+def angles_after_refresh(
+    board_before: list[float],
+    shown: list[float],
+    board_now: list[float],
+) -> list[float]:
     """
-    Sort fold markers by their position along an axis.
+    Choose each fold's angle after the board has been re-read.
+
+    An angle edited on the board wins. Otherwise the angle being tried out in
+    the viewer is kept. If folds were added or removed there is no reliable
+    pairing, so the board's angles are used.
 
     Args:
-        markers: List of fold markers
-        axis: 'x', 'y', or 'auto' (detect dominant direction)
-
-    Returns:
-        Sorted list of markers
+        board_before: Angles read from the board last time
+        shown: Angles currently set in the viewer
+        board_now: Angles just read from the board
     """
-    if not markers:
-        return markers
-
-    if axis == 'auto':
-        # Determine which axis has more variation
-        x_vals = [m.center[0] for m in markers]
-        y_vals = [m.center[1] for m in markers]
-        x_range = max(x_vals) - min(x_vals) if x_vals else 0
-        y_range = max(y_vals) - min(y_vals) if y_vals else 0
-        axis = 'x' if x_range >= y_range else 'y'
-
-    if axis == 'x':
-        return sorted(markers, key=lambda m: m.center[0])
-    else:
-        return sorted(markers, key=lambda m: m.center[1])
+    if not len(board_before) == len(shown) == len(board_now):
+        return list(board_now)
+    return [now if abs(now - before) > 1e-6 else current
+            for before, current, now in zip(board_before, shown, board_now)]
