@@ -7,6 +7,7 @@ All coordinates are in the caller's unit system (typically mm for IPC, IU for SW
 
 import math
 from dataclasses import dataclass
+from typing import Optional
 
 
 @dataclass
@@ -35,7 +36,7 @@ def compute_fold_marker_geometry(
     angle_degrees: float,
     radius: float,
     line_spacing_factor: float = 1.0,
-) -> FoldMarkerGeometry | None:
+) -> Optional[FoldMarkerGeometry]:
     """
     Compute fold marker line and annotation positions.
 
