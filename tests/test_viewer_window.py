@@ -23,7 +23,9 @@ from markers import detect_fold_markers
 
 @pytest.fixture(scope="module")
 def app():
-    yield wx.App()
+    app = wx.App()
+    app.SetExitOnFrameDelete(False)
+    yield app
 
 
 @pytest.fixture
@@ -46,22 +48,22 @@ def open_viewer(app):
 
 def settle(app, frame, timeout=20):
     """Run the event loop until the viewer reports it is ready."""
-    loop = wx.GUIEventLoop()
-    activator = wx.EventLoopActivator(loop)
     deadline = time.time() + timeout
-    quiet_since = None
-    while time.time() < deadline:
-        while loop.Pending():
-            loop.Dispatch()
-        app.ProcessPendingEvents()
-        loop.ProcessIdle()
+    ready_since = None
+    timer = wx.Timer()
+
+    def check(_event):
+        nonlocal ready_since
         ready = frame.GetStatusBar().GetStatusText() == "Ready"
-        quiet_since = (quiet_since or time.time()) if ready else None
-        if quiet_since and time.time() - quiet_since > 0.3:
-            del activator
-            return
-        time.sleep(0.01)
-    raise AssertionError(f"viewer never settled: {frame.GetStatusBar().GetStatusText()!r}")
+        ready_since = (ready_since or time.time()) if ready else None
+        if time.time() > deadline or (ready_since and time.time() - ready_since > 0.3):
+            app.ExitMainLoop()
+
+    timer.Bind(wx.EVT_TIMER, check)
+    timer.Start(20)
+    app.MainLoop()
+    timer.Stop()
+    assert ready_since, f"viewer never settled: {frame.GetStatusBar().GetStatusText()!r}"
 
 
 def click(checkbox, value):
