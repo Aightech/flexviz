@@ -76,13 +76,17 @@ Code must run on Python 3.9 (KiCad on macOS): no `X | None` in annotations. Modu
 
 4. **bend_transform.py**: Transforms 2D flat geometry into 3D bent geometry using recipe-based fold application. Each region has a fold_recipe specifying which folds affect it and how (IN_ZONE or AFTER).
 
-5. **mesh.py**: Builds each display layer. `board_mesh.py` and `trace_mesh.py` split their work into an angle-independent part and a fast transform, so changing an angle does not triangulate again. `polygon_ops.py` and `triangulation.py` hold the 2D geometry.
+5. **mesh.py**: Builds each display layer. `board_mesh.py` and `trace_mesh.py` split their work into an angle-independent part and a fast transform, so changing an angle does not triangulate again. `component_mesh.py` (pads, component boxes, 3D models) and `stiffener_mesh.py` make the other layers. `polygon_ops.py` and `triangulation.py` hold the 2D geometry.
 
-6. **viewer.py**: viewer window (`FlexViewerFrame`) with its controls; `gl_canvas.py` does the OpenGL drawing. Uses `wx.glcanvas` for rendering - no external 3D libraries needed since these are bundled with KiCad.
+6. **viewer.py**: viewer window (`FlexViewerFrame`). `viewer_panel.py` builds its controls, `viewer_export.py` holds the export buttons and `gl_canvas.py` does the OpenGL drawing. Uses `wx.glcanvas` for rendering - no external 3D libraries needed since these are bundled with KiCad.
 
 7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it.
 
-8. **step_export.py**: Built-in STEP export through `step_writer.py` (pure Python). `step_export_ocp.py` is an optional exporter based on build123d; `ocp_shapes.py` makes its faces and solids, `ocp_shell.py` sews them into one.
+8. **step_export.py**: Built-in STEP export (pure Python). `outline_arcs.py` finds the outline's arcs again on each region, `step_regions.py` makes a solid of each region and `step_models.py` places the component models. `step_writer.py` writes the file, with `step_solids.py` and `step_embed.py` as parts of its `StepWriter` class.
+
+   `step_export_ocp.py` is an optional exporter based on build123d; `ocp_shapes.py` makes its faces and solids, `ocp_shell.py` sews them into one. They take every OpenCASCADE name from `ocp_compat.py`, which hides the differences between build123d versions.
+
+   Scripts in other projects import `_compute_component_placement` from `step_export` and `split_board_into_regions` from `planar_subdivision`: keep those names working.
 
 ### KiCad Plugin Entry Point
 

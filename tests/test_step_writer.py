@@ -7,12 +7,13 @@ import re
 import tempfile
 from pathlib import Path
 
-from step_writer import StepWriter, _normalize, _round_pt
-from step_export import (
-    board_to_step_native, is_step_export_available,
-    TaggedEdge, _point_on_arc, _recover_arcs, _recover_circle_holes,
-    _sample_arc_2d, _transform_tagged_edges_3d_bend,
+from step_writer import StepWriter
+from vectors import _normalize, _round_pt
+from step_export import board_to_step_native, is_step_export_available
+from outline_arcs import (
+    TaggedEdge, _point_on_arc, _recover_arcs, _recover_circle_holes, _sample_arc_2d,
 )
+from step_regions import _transform_tagged_edges_3d_bend
 from geometry import OutlineSegment
 
 
@@ -1242,3 +1243,9 @@ class TestNativeBackendSignature:
             assert "ISO-10303-21;" in open(path).read()
         finally:
             os.unlink(path)
+
+
+def test_placement_of_components_can_be_imported_from_step_export():
+    """Scripts outside this repository place other boards with it."""
+    from step_export import _compute_component_placement
+    assert callable(_compute_component_placement)

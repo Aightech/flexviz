@@ -38,3 +38,12 @@ python plugins/com_github_aightech_flexviz/step_export_cli.py board.kicad_pcb bo
 The command line does not read the settings saved by the viewer.
 
 `build123d` 0.12, 0.14 and 0.15 are tested. If a later version changes its geometry kernel, `auto` falls back to the built-in exporter.
+
+## How the built-in exporter works
+
+1. The board is cut into flat and bent regions at the bend lines, as for the 3D view (see [the maths](math/README.md)).
+2. Cutting turns the arcs of the board outline into short lines. `outline_arcs.py` compares each region's edges with the original outline to find the arcs again, so that they stay true circles in the STEP file.
+3. `step_regions.py` turns each region into a closed solid. A flat region is a slab: flat top and bottom, flat sides along straight edges and cylindrical sides along arcs. A bent region is a piece of tube: two cylinders with radius `R` and `R + thickness`, closed by flat sides.
+4. Stiffeners are flat slabs on top of or below the region that contains them.
+5. `step_writer.py` writes points and edges once and reuses them, which is what makes each solid closed. Neighbouring regions are separate solids that touch.
+6. `step_models.py` adds each component model with its position. A model used several times is stored once.

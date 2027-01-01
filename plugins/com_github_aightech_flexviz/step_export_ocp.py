@@ -46,14 +46,14 @@ except ImportError:
 
 try:
     from .planar_subdivision import split_board_into_regions
-    from .step_export import _resolve_model_path_for_step, _compute_component_placement
+    from .step_models import _resolve_model_path_for_step, _compute_component_placement
     from .stiffener import extract_stiffeners
-    from .step_writer import _normalize, _cross
+    from .vectors import _normalize, _cross
 except ImportError:
     from planar_subdivision import split_board_into_regions
-    from step_export import _resolve_model_path_for_step, _compute_component_placement
+    from step_models import _resolve_model_path_for_step, _compute_component_placement
     from stiffener import extract_stiffeners
-    from step_writer import _normalize, _cross
+    from vectors import _normalize, _cross
 
 
 # =====================================================================

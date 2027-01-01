@@ -28,23 +28,19 @@ try:
         transform_point, compute_normal, _rotation_matrix_around_axis, _apply_rotation,
         _multiply_matrices,
     )
-    from .step_export import (
-        _recover_arcs, _point_on_arc, _compute_region_normal, _is_bend_region,
-        _recipe_with_fold_defs, TaggedEdge,
-    )
+    from .outline_arcs import _recover_arcs, _point_on_arc, TaggedEdge
+    from .step_regions import _compute_region_normal, _is_bend_region, _recipe_with_fold_defs
     from .polygon_ops import signed_area
-    from .step_writer import _normalize, _cross, _sub, _add, _scale, _dot
+    from .vectors import _normalize, _cross, _sub, _add, _scale, _dot
 except ImportError:
     from bend_transform import (
         transform_point, compute_normal, _rotation_matrix_around_axis, _apply_rotation,
         _multiply_matrices,
     )
-    from step_export import (
-        _recover_arcs, _point_on_arc, _compute_region_normal, _is_bend_region,
-        _recipe_with_fold_defs, TaggedEdge,
-    )
+    from outline_arcs import _recover_arcs, _point_on_arc, TaggedEdge
+    from step_regions import _compute_region_normal, _is_bend_region, _recipe_with_fold_defs
     from polygon_ops import signed_area
-    from step_writer import _normalize, _cross, _sub, _add, _scale, _dot
+    from vectors import _normalize, _cross, _sub, _add, _scale, _dot
 
 
 try:

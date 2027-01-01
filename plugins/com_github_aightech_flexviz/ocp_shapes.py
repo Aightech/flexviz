@@ -22,21 +22,17 @@ try:
         transform_point, _rotation_matrix_around_axis, _apply_rotation, _multiply_matrices,
     )
     from .planar_subdivision import find_containing_region
-    from .step_export import (
-        _recover_arcs, _compute_region_normal, _recipe_with_fold_defs, TaggedEdge,
-        _snap_to_plane,
-    )
-    from .step_writer import _normalize, _cross, _sub, _add, _scale, _dot
+    from .outline_arcs import _recover_arcs, TaggedEdge
+    from .step_regions import _compute_region_normal, _recipe_with_fold_defs, _snap_to_plane
+    from .vectors import _normalize, _cross, _sub, _add, _scale, _dot
 except ImportError:
     from bend_transform import (
         transform_point, _rotation_matrix_around_axis, _apply_rotation, _multiply_matrices,
     )
     from planar_subdivision import find_containing_region
-    from step_export import (
-        _recover_arcs, _compute_region_normal, _recipe_with_fold_defs, TaggedEdge,
-        _snap_to_plane,
-    )
-    from step_writer import _normalize, _cross, _sub, _add, _scale, _dot
+    from outline_arcs import _recover_arcs, TaggedEdge
+    from step_regions import _compute_region_normal, _recipe_with_fold_defs, _snap_to_plane
+    from vectors import _normalize, _cross, _sub, _add, _scale, _dot
 
 
 # =====================================================================
