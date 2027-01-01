@@ -351,6 +351,15 @@ def _snap_pt_to_arc_2d(pt, center, radius):
             center[1] + dy / dist * radius)
 
 
+def _arc_snapped_2d(te):
+    """Return (start, mid, end) 2D points for a TaggedEdge arc,
+    with start/end projected onto the arc circle for exact radius."""
+    s = _snap_pt_to_arc_2d(te.start, te.center, te.radius)
+    e = _snap_pt_to_arc_2d(te.end, te.center, te.radius)
+    m = _arc_midpoint_2d(s, e, te.center, te.radius, te.ccw)
+    return s, m, e
+
+
 def _snap_outline_to_arcs(outline, arc_segments, tolerance_frac=0.15):
     """Snap outline vertices onto arc circles if they're close.
 
@@ -378,15 +387,108 @@ def _snap_outline_to_arcs(outline, arc_segments, tolerance_frac=0.15):
     return result
 
 
+# --- arc edge construction (shared by faces and side walls) ----------
+
+# Outline vertices produced by arc polygonisation land on the arc circle to
+# within float noise; vertices produced by cutting an arc at a fold boundary
+# land on the chord instead, typically 10..100 um off.  1e-6 mm separates
+# the two cleanly.
+_ARC_ON_CIRCLE_TOL = 1e-6
+
+
+def _arc_endpoints_on_circle(te, tol=_ARC_ON_CIRCLE_TOL):
+    """True when both endpoints of an arc TaggedEdge lie on its own circle."""
+    cx, cy = te.center
+    for pt in (te.start, te.end):
+        if abs(math.hypot(pt[0] - cx, pt[1] - cy) - te.radius) > tol:
+            return False
+    return True
+
+
+def _arc_start_and_sweep(te):
+    """Return ``(start_angle, signed_sweep)`` in radians for an arc edge."""
+    cx, cy = te.center
+    s2d = _snap_pt_to_arc_2d(te.start, te.center, te.radius)
+    e2d = _snap_pt_to_arc_2d(te.end, te.center, te.radius)
+    a_s = math.atan2(s2d[1] - cy, s2d[0] - cx)
+    sweep = math.atan2(e2d[1] - cy, e2d[0] - cx) - a_s
+    if te.ccw:
+        if sweep <= 0:
+            sweep += 2 * math.pi
+    elif sweep >= 0:
+        sweep -= 2 * math.pi
+    return a_s, sweep
+
+
+def _arc_edge_3d(te, transform_fn, normal, start_3d=None, end_3d=None):
+    """Build the 3D edge for an arc TaggedEdge, or *None* if that fails.
+
+    Endpoints still on the arc circle give an exact circular arc, which STEP
+    writes as a CIRCLE and which extrudes into a CYLINDRICAL_SURFACE side
+    face.  When a fold boundary has cut the arc, its endpoint sits on the
+    chord: snapping it back onto the circle would open a gap against the
+    adjoining bend face, so those keep the B-spline through densified
+    on-circle points with the original endpoints pinned.
+    """
+    n = _normalize(normal)
+    if start_3d is None:
+        start_3d = transform_fn(te.start)
+    if end_3d is None:
+        end_3d = transform_fn(te.end)
+
+    def _three_point_arc():
+        mid_2d = _arc_midpoint_2d(
+            te.start, te.end, te.center, te.radius, te.ccw)
+        pts = _snap_to_plane([start_3d, transform_fn(mid_2d), end_3d], n)
+        try:
+            return Edge.make_three_point_arc(
+                _vec(pts[0]), _vec(pts[1]), _vec(pts[2]))
+        except Exception:
+            return None
+
+    if _arc_endpoints_on_circle(te):
+        edge = _three_point_arc()
+        if edge is not None:
+            return edge
+
+    a_s, sweep = _arc_start_and_sweep(te)
+    cx, cy = te.center
+    n_pts = max(3, int(abs(sweep) * te.radius / 0.3) + 1)
+    pts_3d = [start_3d]
+    for k in range(1, n_pts - 1):
+        angle = a_s + sweep * (k / (n_pts - 1))
+        pts_3d.append(transform_fn((cx + te.radius * math.cos(angle),
+                                    cy + te.radius * math.sin(angle))))
+    pts_3d.append(end_3d)
+    snapped = _snap_to_plane(pts_3d, n)
+
+    try:
+        from OCP.GeomAPI import GeomAPI_PointsToBSpline
+        from OCP.TColgp import TColgp_Array1OfPnt
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+        arr = TColgp_Array1OfPnt(1, len(snapped))
+        for k, pt in enumerate(snapped):
+            arr.SetValue(k + 1, gp_Pnt(pt[0], pt[1], pt[2]))
+        bsp = GeomAPI_PointsToBSpline(arr, 3, 8)
+        if bsp.IsDone():
+            emk = BRepBuilderAPI_MakeEdge(bsp.Curve())
+            emk.Build()
+            if emk.IsDone():
+                return Edge(emk.Shape())
+    except Exception:
+        pass
+
+    return _three_point_arc()
+
+
 def _make_3d_wire(tagged_edges, recipe, normal):
     """
     Create a 3D Wire from tagged 2D edges.
 
-    Line edges → Edge.make_line
-    Arc edges  → Edge.make_three_point_arc (exact circle through 3 pts)
-
-    Assumes vertices have already been snapped onto arc circles by
-    ``_snap_outline_to_arcs`` at the region level.
+    Arc edges are built as B-spline curves through densified points ON
+    the arc circle, with the first/last points at the original (possibly
+    chord-displaced) vertex positions.  This gives correct arc shape in
+    the middle with smooth transition to adjacent line edges — no gaps.
     """
     n = _normalize(normal)
     edges: list = []
@@ -400,16 +502,12 @@ def _make_3d_wire(tagged_edges, recipe, normal):
             continue
 
         if te.type == "arc" and te.center is not None:
-            mid_2d = _arc_midpoint_2d(
-                te.start, te.end, te.center, te.radius, te.ccw)
-            mid_3d = transform_point(mid_2d, recipe)
-            pts = _snap_to_plane([start_3d, mid_3d, end_3d], n)
-            try:
-                edges.append(Edge.make_three_point_arc(
-                    _vec(pts[0]), _vec(pts[1]), _vec(pts[2])))
+            arc_edge = _arc_edge_3d(
+                te, lambda p: transform_point(p, recipe), n,
+                start_3d=start_3d, end_3d=end_3d)
+            if arc_edge is not None:
+                edges.append(arc_edge)
                 continue
-            except Exception:
-                pass
 
         edges.append(Edge.make_line(_vec(start_3d), _vec(end_3d)))
 
@@ -591,7 +689,6 @@ def _build_bend_solid_ocp(region, recipe_defs, thickness, original_segments):
     prior_recipe = recipe_defs[:-1]
     hw = fold_def.zone_width / 2
     R = fold_def.radius
-
     # --- perp / along extents ------------------------------------------
     perp_dists = []
     along_dists = []
@@ -994,27 +1091,43 @@ def _make_3d_wire_xform(tagged_edges, transform_fn, normal):
     n = _normalize(normal)
     edges: list = []
 
+    prev_end_3d = None
     for te in tagged_edges:
-        start_3d = transform_fn(te.start)
-        end_3d = transform_fn(te.end)
-
-        d = _sub(end_3d, start_3d)
-        if math.sqrt(_dot(d, d)) < 1e-9:
-            continue
-
         if te.type == "arc" and te.center is not None:
-            mid_2d = _arc_midpoint_2d(
-                te.start, te.end, te.center, te.radius, te.ccw)
+            s2d, mid_2d, e2d = _arc_snapped_2d(te)
+            start_3d = transform_fn(s2d)
             mid_3d = transform_fn(mid_2d)
+            end_3d = transform_fn(e2d)
+
+            d = _sub(end_3d, start_3d)
+            if math.sqrt(_dot(d, d)) < 1e-9:
+                continue
+
+            if prev_end_3d is not None:
+                gap = _sub(start_3d, prev_end_3d)
+                if math.sqrt(_dot(gap, gap)) > 1e-6:
+                    edges.append(Edge.make_line(
+                        _vec(prev_end_3d), _vec(start_3d)))
+
             pts = _snap_to_plane([start_3d, mid_3d, end_3d], n)
             try:
                 edges.append(Edge.make_three_point_arc(
                     _vec(pts[0]), _vec(pts[1]), _vec(pts[2])))
+                prev_end_3d = pts[2]
                 continue
             except Exception:
                 pass
-
-        edges.append(Edge.make_line(_vec(start_3d), _vec(end_3d)))
+            edges.append(Edge.make_line(_vec(start_3d), _vec(end_3d)))
+            prev_end_3d = end_3d
+        else:
+            start_3d = prev_end_3d if prev_end_3d else transform_fn(te.start)
+            end_3d = transform_fn(te.end)
+            d = _sub(end_3d, start_3d)
+            if math.sqrt(_dot(d, d)) < 1e-9:
+                prev_end_3d = end_3d
+                continue
+            edges.append(Edge.make_line(_vec(start_3d), _vec(end_3d)))
+            prev_end_3d = end_3d
 
     if not edges:
         return None
@@ -1285,16 +1398,11 @@ def _build_flat_skin_faces(region, recipe_defs, thickness,
         if math.sqrt(_dot(d, d)) < 1e-9:
             continue
         if te.type == "arc" and te.center is not None:
-            mid_2d = _arc_midpoint_2d(
-                te.start, te.end, te.center, te.radius, te.ccw)
-            m3 = _bot_transform(mid_2d)
-            pts = _snap_to_plane([s3, m3, e3], n)
-            try:
-                bot_edges.append(Edge.make_three_point_arc(
-                    _vec(pts[0]), _vec(pts[1]), _vec(pts[2])))
+            arc_edge = _arc_edge_3d(te, _bot_transform, n,
+                                    start_3d=s3, end_3d=e3)
+            if arc_edge is not None:
+                bot_edges.append(arc_edge)
                 continue
-            except Exception:
-                pass
         bot_edges.append(Edge.make_line(_vec(s3), _vec(e3)))
 
     if not bot_edges:
@@ -1710,6 +1818,7 @@ def _build_bend_skin_faces_bspline(region, recipe_defs, thickness,
 
     # --- Build B-spline edges for each chain (top and bottom) ---
     def _make_bspline_edge(pts_3d):
+        """Fit B-spline through 3D points."""
         if len(pts_3d) < 2:
             return None
         if len(pts_3d) == 2:
@@ -1744,18 +1853,27 @@ def _build_bend_skin_faces_bspline(region, recipe_defs, thickness,
             top_pts.append(_pt3d(chain[ci], False))
             bot_pts.append(_pt3d(chain[ci], True))
             if ci < len(chain) - 1:
-                p1 = region.outline[chain[ci] % nv]
-                p2 = region.outline[chain[ci + 1] % nv]
-                dist = math.sqrt((p2[0]-p1[0])**2 + (p2[1]-p1[1])**2)
-                n_sub = max(0, int(dist / 0.3) - 1)
+                p1_raw = region.outline[chain[ci] % nv]
+                p2_raw = region.outline[chain[ci + 1] % nv]
 
-                # Check if this edge is on an arc
+                # Check if this edge is on an arc and snap endpoints
                 matched_arc = None
                 for arc in arc_segs:
-                    if (_point_on_arc(p1, arc) and
-                            _point_on_arc(p2, arc)):
+                    if (_point_on_arc(p1_raw, arc) and
+                            _point_on_arc(p2_raw, arc)):
                         matched_arc = arc
                         break
+
+                if matched_arc:
+                    p1 = _snap_pt_to_arc_2d(p1_raw, matched_arc.center,
+                                            matched_arc.radius)
+                    p2 = _snap_pt_to_arc_2d(p2_raw, matched_arc.center,
+                                            matched_arc.radius)
+                else:
+                    p1, p2 = p1_raw, p2_raw
+
+                dist = math.sqrt((p2[0]-p1[0])**2 + (p2[1]-p1[1])**2)
+                n_sub = max(0, int(dist / 0.3) - 1)
 
                 for si in range(1, n_sub + 1):
                     frac = si / (n_sub + 1)
@@ -1972,18 +2090,16 @@ def _build_perimeter_side_faces(regions, thickness, outline_segments, edge_freq)
             if math.sqrt(_dot(d, d)) < 1e-9:
                 continue
 
-            # Build top edge (arc or line)
+            # Top edge — a true arc when the arc survived subdivision
+            # intact, a B-spline when a fold boundary cut it.  Built with
+            # the same helper and the same TaggedEdge as the flat top face
+            # wire, so the two agree exactly and the shell sews closed.
             top_edge = None
             if te.type == "arc" and te.center is not None:
-                mid_2d = _arc_midpoint_2d(
-                    te.start, te.end, te.center, te.radius, te.ccw)
-                mid_3d = transform_point(mid_2d, recipe_defs)
-                pts = _snap_to_plane([start_3d, mid_3d, end_3d], n)
-                try:
-                    top_edge = Edge.make_three_point_arc(
-                        _vec(pts[0]), _vec(pts[1]), _vec(pts[2]))
-                except Exception:
-                    pass
+                top_edge = _arc_edge_3d(
+                    te, lambda p: transform_point(p, recipe_defs), n,
+                    start_3d=start_3d, end_3d=end_3d)
+
 
             if top_edge is None:
                 top_edge = Edge.make_line(_vec(start_3d), _vec(end_3d))

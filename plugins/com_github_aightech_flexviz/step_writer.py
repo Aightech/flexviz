@@ -423,9 +423,21 @@ class StepWriter:
                 continue
 
             if edge['type'] == 'bspline':
-                ec_id, same_dir = self._get_or_create_bspline_edge(
-                    p1, p2, edge['sample_points']
-                )
+                # Decompose degree-1 B-spline (polyline) into individual
+                # LINE edges so they share with side face quad edges.
+                pts = edge.get('sample_points', [p1, p2])
+                for k in range(len(pts) - 1):
+                    seg_p1 = pts[k]
+                    seg_p2 = pts[k + 1]
+                    seg_dir = _sub(seg_p2, seg_p1)
+                    seg_len = math.sqrt(_dot(seg_dir, seg_dir))
+                    if seg_len < 1e-12:
+                        continue
+                    seg_ec_id, seg_same_dir = self._get_or_create_line_edge(
+                        seg_p1, seg_p2)
+                    seg_oe_id = self.oriented_edge(seg_ec_id, seg_same_dir)
+                    oriented_edges.append(seg_oe_id)
+                continue
             elif edge['type'] == 'arc':
                 ec_id, same_dir = self._get_or_create_arc_edge(
                     p1, p2, edge['center'], edge['axis'], edge['ref_dir'], edge['radius'],
@@ -788,9 +800,15 @@ class StepWriter:
         # Each patch: top_arc, axial_line, bottom_arc(reversed), axial_line(reversed)
         side_face_ids = []
 
-        # Axial line edges (shared between the two patches)
-        ec_ax1, _ = self._get_or_create_line_edge(t1, b1)
-        ec_ax2, _ = self._get_or_create_line_edge(t2, b2)
+        # Axial line edges (shared between the two wall patches only).
+        # Create directly instead of via _get_or_create_line_edge to avoid
+        # polluting the edge cache — outer side faces must not reuse these.
+        dir_ax1 = _sub(b1, t1)
+        line_ax1 = self.line(t1, dir_ax1)
+        ec_ax1 = self.edge_curve(vt1, vb1, line_ax1, True)
+        dir_ax2 = _sub(b2, t2)
+        line_ax2 = self.line(t2, dir_ax2)
+        ec_ax2 = self.edge_curve(vt2, vb2, line_ax2, True)
 
         # Cylinder surface for the wall (axis = normal, center = center_top works for both)
         # Actually use center on the axis line (doesn't matter for cylinder definition)
@@ -1118,9 +1136,7 @@ class StepWriter:
         oe_sc0 = self.oriented_edge(ec_rad_00, True)          # i0→o0
         oe_sc1 = self.oriented_edge(ec_ax_o_left, False)      # o0→o3 (reverse of o3→o0)
         oe_sc2 = self.oriented_edge(ec_rad_33, False)         # o3→i3 (reverse of i3→o3)
-        oe_sc3 = self.oriented_edge(ec_ax_i_left, False)      # i3→i0 (reverse of... wait)
-        # ec_ax_i_left was created as i3→i0, so forward = i3→i0. We want i3→i0 here.
-        # But loop is i0→o0→o3→i3→i0. The last edge is i3→i0 which IS the forward direction.
+        # ec_ax_i_left was created as i3→i0; loop needs i3→i0 = forward
         oe_sc3 = self.oriented_edge(ec_ax_i_left, True)       # i3→i0 (forward)
         sc_loop = self.edge_loop([oe_sc0, oe_sc1, oe_sc2, oe_sc3])
         sc_bound = self.face_outer_bound(sc_loop, True)
@@ -1161,12 +1177,9 @@ class StepWriter:
         oe_ts0 = self.oriented_edge(ec_rad_33, True)           # i3→o3
         oe_ts1 = self.oriented_edge(ec_arc_ot, False)          # o3→o2 (reverse: edge is o2→o3)
         oe_ts2 = self.oriented_edge(ec_rad_22, False)          # o2→i2 (reverse of i2→o2)
-        oe_ts3 = self.oriented_edge(ec_arc_it, False)          # i2→i3 (reverse: edge is i2→i3 CW)
-        # Wait: ec_arc_it is EDGE_CURVE(vi2, vi3, circle, False). Forward = v2→v3.
-        # We want i2→i3 direction which IS forward. But we're going i3→o3→o2→i2→(back to i3).
-        # So last edge should be i2→i3 = forward direction of ec_arc_it.
+        # ec_arc_it is EDGE_CURVE(vi2, vi3, circle, False). Forward = v2→v3.
+        # Loop is i3→o3→o2→i2→i3. Last step i2→i3 = forward of ec_arc_it.
         oe_ts3 = self.oriented_edge(ec_arc_it, True)           # i2→i3 (forward of CW edge)
-        # Actually loop is i3→o3→o2→i2→i3. Last step i2→i3 is forward of ec_arc_it.
         ts_loop = self.edge_loop([oe_ts0, oe_ts1, oe_ts2, oe_ts3])
         ts_bound = self.face_outer_bound(ts_loop, True)
         top_face = self.advanced_face([ts_bound], top_surf, True)

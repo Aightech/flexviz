@@ -908,7 +908,8 @@ class TestBSplineCurveEntity:
         assert loop_id > 0
 
         entity_text = " ".join(text for _, text in w._entities)
-        assert "B_SPLINE_CURVE_WITH_KNOTS" in entity_text
+        # Bspline edges are decomposed into individual LINE segments
+        # for proper edge sharing with side face quads
         assert "LINE" in entity_text
 
     def test_b_spline_write_to_file(self):
@@ -931,7 +932,8 @@ class TestBSplineCurveEntity:
         try:
             w.write(path)
             content = open(path).read()
-            assert "B_SPLINE_CURVE_WITH_KNOTS" in content
+            # Bspline edges are decomposed into LINE segments for manifold correctness
+            assert "LINE" in content
             assert "MANIFOLD_SOLID_BREP" in content
 
             # Verify all references resolve
@@ -1137,9 +1139,106 @@ class TestArcInBendZoneIntegration:
             content = open(path).read()
             assert "ISO-10303-21;" in content
             assert "MANIFOLD_SOLID_BREP" in content
-            # The right-side fillet arcs cross the fold zone, so B-spline
-            # curves should be present in the output
-            assert "B_SPLINE_CURVE_WITH_KNOTS" in content, \
-                "Expected B-spline curves for arcs crossing bend zone"
+            # The right-side fillet arcs cross the fold zone, producing
+            # sampled polyline edges (decomposed from B-splines)
+            assert "LINE" in content
+        finally:
+            os.unlink(path)
+
+
+# =====================================================================
+# Arc sweep direction (regression: arcs wider than 180 degrees)
+# =====================================================================
+
+class TestArcSweepDirection:
+    """Sub-chords must inherit the parent arc's sweep direction.
+
+    A midpoint-based test is ambiguous once an arc is wider than 180
+    degrees, which used to flag alternating chords of one wide arc as
+    CCW/CW and stopped them merging back into a single arc edge.
+    """
+
+    R = 5.5
+    C = (0.0, 0.0)
+
+    def _pt(self, deg):
+        a = math.radians(deg)
+        return (self.C[0] + self.R * math.cos(a),
+                self.C[1] + self.R * math.sin(a))
+
+    def _chords(self, from_deg, to_deg, n=12):
+        """n+1 points stepping from *from_deg* to *to_deg*."""
+        step = (to_deg - from_deg) / n
+        return [self._pt(from_deg + step * i) for i in range(n + 1)]
+
+    def _wide_cw_arc(self):
+        """A 255 degree clockwise arc, as KiCad stores it (start/mid/end)."""
+        return _make_arc_segment(self._pt(-14.6), self._pt(90.0), self.C,
+                                 self.R, mid=self._pt(-142.3))
+
+    def test_wide_cw_arc_chords_are_all_cw(self):
+        arc_seg = self._wide_cw_arc()
+        outline = self._chords(-14.6, -269.0) + [self.C]
+        tagged = _recover_arcs(outline, [arc_seg])
+        arcs = [e for e in tagged if e.type == "arc"]
+        assert arcs, "chords of the parent arc should be tagged as arcs"
+        assert all(e.ccw is False for e in arcs)
+
+    def test_wide_cw_arc_chords_merge_into_one_edge(self):
+        arc_seg = self._wide_cw_arc()
+        chords = self._chords(-14.6, -269.0)
+        tagged = _recover_arcs(chords + [self.C], [arc_seg])
+        arcs = [e for e in tagged if e.type == "arc"]
+        assert len(arcs) == 1
+        assert arcs[0].start == pytest.approx(chords[0], abs=1e-9)
+        assert arcs[0].end == pytest.approx(chords[-1], abs=1e-9)
+
+    def test_wide_ccw_arc_chords_are_all_ccw(self):
+        arc_seg = _make_arc_segment(self._pt(90.0), self._pt(-14.6), self.C,
+                                    self.R, mid=self._pt(-142.3))
+        outline = self._chords(90.0, 344.4) + [self.C]
+        tagged = _recover_arcs(outline, [arc_seg])
+        arcs = [e for e in tagged if e.type == "arc"]
+        assert arcs
+        assert all(e.ccw is True for e in arcs)
+
+    def test_reversed_traversal_flips_direction(self):
+        """Walking a CW arc backwards yields CCW-tagged edges."""
+        arc_seg = self._wide_cw_arc()
+        outline = list(reversed(self._chords(-14.6, -269.0))) + [self.C]
+        tagged = _recover_arcs(outline, [arc_seg])
+        arcs = [e for e in tagged if e.type == "arc"]
+        assert arcs
+        assert all(e.ccw is True for e in arcs)
+
+    def test_narrow_arc_direction_unchanged(self):
+        """The common short-arc case keeps its previous behaviour."""
+        arc_seg = _make_arc_segment(self._pt(0.0), self._pt(90.0), self.C,
+                                    self.R, mid=self._pt(45.0))
+        outline = self._chords(0.0, 90.0, n=6) + [self.C]
+        tagged = _recover_arcs(outline, [arc_seg])
+        arcs = [e for e in tagged if e.type == "arc"]
+        assert len(arcs) == 1
+        assert arcs[0].ccw is True
+
+
+class TestNativeBackendSignature:
+    """board_to_step_native must stay call-compatible with the OCP backend.
+
+    step_export_cli passes bbox_models to whichever backend is selected.
+    """
+
+    def test_accepts_bbox_models_kwarg(self):
+        from geometry import BoardGeometry, Polygon
+
+        outline = Polygon(vertices=[(0, 0), (10, 0), (10, 10), (0, 10)])
+        board_geo = BoardGeometry(outline=outline, thickness=1.6)
+
+        with tempfile.NamedTemporaryFile(suffix=".step", delete=False) as f:
+            path = f.name
+        try:
+            assert board_to_step_native(board_geo, [], path,
+                                        bbox_models=True) is True
+            assert "ISO-10303-21;" in open(path).read()
         finally:
             os.unlink(path)

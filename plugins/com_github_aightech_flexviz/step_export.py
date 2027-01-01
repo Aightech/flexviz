@@ -108,6 +108,42 @@ def _point_on_arc(pt, arc_segment, tolerance=0.01):
         return in_ccw_sweep(a_e, a_s, a_p)
 
 
+def _arc_segment_is_ccw(arc_segment):
+    """True when an original arc segment sweeps counter-clockwise.
+
+    Derived from the segment's own start/mid/end: for a CCW arc the CCW
+    deltas start->mid and mid->end add up to the arc's sweep (< 2pi); for
+    a CW arc they add up to 4pi minus that sweep (> 2pi).
+    """
+    if arc_segment.mid is None:
+        return True
+    cx, cy = arc_segment.center
+
+    def _ang(p):
+        return math.atan2(p[1] - cy, p[0] - cx)
+
+    def _ccw_delta(a, b):
+        d = b - a
+        while d <= 0:
+            d += 2 * math.pi
+        return d
+
+    a_s, a_m, a_e = (_ang(arc_segment.start), _ang(arc_segment.mid),
+                     _ang(arc_segment.end))
+    return _ccw_delta(a_s, a_m) + _ccw_delta(a_m, a_e) <= 2 * math.pi + 1e-9
+
+
+def _arc_param_on_segment(pt, arc_segment, parent_ccw):
+    """Angular position of *pt* along an arc, measured from the arc's start
+    in the arc's own sweep direction (0 .. 2pi)."""
+    cx, cy = arc_segment.center
+    d = (math.atan2(pt[1] - cy, pt[0] - cx) -
+         math.atan2(arc_segment.start[1] - cy, arc_segment.start[0] - cx))
+    if not parent_ccw:
+        d = -d
+    return d % (2 * math.pi)
+
+
 def _recover_arcs(region_outline, original_segments, tolerance=0.01):
     """
     Recover arc info for edges in a region outline after planar subdivision.
@@ -140,23 +176,18 @@ def _recover_arcs(region_outline, original_segments, tolerance=0.01):
                 break
 
         if matched_arc is not None:
-            # Determine sweep direction for THIS edge (p1→p2) by checking
-            # which direction keeps the midpoint on the original arc.
-            # The cross-product approach only works for arcs < 180°;
-            # using the original arc's angular span handles all cases.
-            cx, cy = matched_arc.center
-            a_s = math.atan2(p1[1] - cy, p1[0] - cx)
-            a_e = math.atan2(p2[1] - cy, p2[0] - cx)
-            r = matched_arc.radius
-
-            # Compute CCW midpoint and check if it's on the original arc
-            sweep_ccw = a_e - a_s
-            if sweep_ccw <= 0:
-                sweep_ccw += 2 * math.pi
-            a_mid_ccw = a_s + sweep_ccw / 2
-            mid_ccw = (cx + r * math.cos(a_mid_ccw),
-                       cy + r * math.sin(a_mid_ccw))
-            ccw = _point_on_arc(mid_ccw, matched_arc, tolerance)
+            # Sweep direction comes from the parent arc, not from a
+            # midpoint test: on an arc wider than 180 degrees the CCW
+            # midpoint of a chord can land inside the arc's own angular
+            # span, which flips the flag on some chords and stops
+            # _merge_consecutive_arcs from rejoining them.
+            parent_ccw = _arc_segment_is_ccw(matched_arc)
+            t1 = _arc_param_on_segment(p1, matched_arc, parent_ccw)
+            t2 = _arc_param_on_segment(p2, matched_arc, parent_ccw)
+            # Region outlines may traverse the arc against its own
+            # direction; chords are short, so a forward step stays < pi.
+            forward = ((t2 - t1) % (2 * math.pi)) <= math.pi
+            ccw = parent_ccw if forward else (not parent_ccw)
             tagged.append(TaggedEdge(
                 type="arc",
                 start=p1,
@@ -797,7 +828,8 @@ def _build_flat_region_solid(writer, region, recipe_with_defs, thickness,
 
 def board_to_step_native(board_geometry, markers, filename, config=None,
                          pcb=None, stiffeners=None, pcb_dir=None,
-                         include_models=False, include_wrl_models=False):
+                         include_models=False, include_wrl_models=False,
+                         bbox_models=False):
     """
     Export board geometry to STEP file using pure Python.
 
@@ -811,6 +843,9 @@ def board_to_step_native(board_geometry, markers, filename, config=None,
         pcb_dir: directory of PCB file for resolving model paths
         include_models: if True, export 3D component models
         include_wrl_models: if True, also export WRL-only models (no STEP equivalent)
+        bbox_models: accepted for signature parity with board_to_step_ocp;
+            bounding-box model approximation is an OCP-only feature, so the
+            native writer exports the full models instead
 
     Returns:
         True on success, False on error
@@ -909,6 +944,9 @@ def board_to_step_native(board_geometry, markers, filename, config=None,
                 writer.add_body(brep_id, f"STIFFENER_{stiff_idx}")
 
         # Handle 3D component models
+        if bbox_models:
+            print("STEP export: --bbox-models needs the ocp backend; "
+                  "the native writer is exporting full models instead")
         if include_models and board_geometry.components:
             _export_component_models(
                 writer, board_geometry, regions, thickness,
