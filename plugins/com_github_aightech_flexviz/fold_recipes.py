@@ -22,6 +22,11 @@ try:
 except ImportError:
     from regions import (Region)
 
+try:
+    from .polygon_ops import segments_intersect
+except ImportError:
+    from polygon_ops import segments_intersect
+
 
 # =============================================================================
 # Region Adjacency and Fold Recipe Computation
@@ -112,48 +117,6 @@ def compute_fold_extent_on_board(
     )
 
     return (p1, p2)
-
-
-def segments_intersect(
-    p1: Point, p2: Point,
-    p3: Point, p4: Point
-) -> bool:
-    """
-    Check if line segment (p1, p2) intersects line segment (p3, p4).
-
-    Uses cross product to determine if segments cross each other.
-    """
-    def cross(o: Point, a: Point, b: Point) -> float:
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    d1 = cross(p3, p4, p1)
-    d2 = cross(p3, p4, p2)
-    d3 = cross(p1, p2, p3)
-    d4 = cross(p1, p2, p4)
-
-    # Check if segments straddle each other
-    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and \
-       ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)):
-        return True
-
-    # Check for collinear cases (endpoint on segment)
-    eps = 1e-9
-    if abs(d1) < eps and _on_segment(p3, p1, p4):
-        return True
-    if abs(d2) < eps and _on_segment(p3, p2, p4):
-        return True
-    if abs(d3) < eps and _on_segment(p1, p3, p2):
-        return True
-    if abs(d4) < eps and _on_segment(p1, p4, p2):
-        return True
-
-    return False
-
-
-def _on_segment(p: Point, q: Point, r: Point) -> bool:
-    """Check if point q lies on segment pr."""
-    return (min(p[0], r[0]) <= q[0] + 1e-9 <= max(p[0], r[0]) + 1e-9 and
-            min(p[1], r[1]) <= q[1] + 1e-9 <= max(p[1], r[1]) + 1e-9)
 
 
 def _edges_from_polygon(polygon: Polygon) -> set[tuple[tuple[float, float], tuple[float, float]]]:

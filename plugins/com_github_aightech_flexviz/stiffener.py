@@ -15,6 +15,11 @@ except ImportError:
     from kicad_parser import KiCadPCB
     from config import FlexConfig
 
+try:
+    from .polygon_ops import segments_intersect, signed_area
+except ImportError:
+    from polygon_ops import segments_intersect, signed_area
+
 
 Point = tuple[float, float]
 Polygon = list[Point]
@@ -90,24 +95,6 @@ class StiffenerRegion:
         return (cx, cy)
 
 
-def _signed_polygon_area(polygon: Polygon) -> float:
-    """
-    Calculate signed area of polygon using shoelace formula.
-
-    Positive area = CCW winding (outer boundary)
-    Negative area = CW winding (hole/cutout)
-    """
-    n = len(polygon)
-    if n < 3:
-        return 0.0
-    area = 0.0
-    for i in range(n):
-        j = (i + 1) % n
-        area += polygon[i][0] * polygon[j][1]
-        area -= polygon[j][0] * polygon[i][1]
-    return area / 2.0
-
-
 def _polygon_centroid(polygon: Polygon) -> Point:
     """Calculate centroid of a polygon."""
     n = len(polygon)
@@ -158,7 +145,7 @@ def _extract_stiffeners_from_layer(
     is_hole = [False] * n
     hole_parent = [-1] * n
 
-    areas = [abs(_signed_polygon_area(p)) for p in valid_polygons]
+    areas = [abs(signed_area(p)) for p in valid_polygons]
 
     for i in range(n):
         center_i = _polygon_centroid(valid_polygons[i])
@@ -186,7 +173,7 @@ def _extract_stiffeners_from_layer(
         outline = valid_polygons[i]
         segs = valid_segments[i]
 
-        if _signed_polygon_area(outline) < 0:
+        if signed_area(outline) < 0:
             outline = list(reversed(outline))
             if segs:
                 segs = list(reversed(segs))
@@ -194,7 +181,7 @@ def _extract_stiffeners_from_layer(
         cutouts = []
         cut_segs_list = []
         for _, hole, hole_segs in outer_to_holes[i]:
-            if _signed_polygon_area(hole) > 0:
+            if signed_area(hole) > 0:
                 hole = list(reversed(hole))
                 if hole_segs:
                     hole_segs = list(reversed(hole_segs))
@@ -302,46 +289,9 @@ def segment_intersects_polygon(p1: Point, p2: Point, polygon: Polygon) -> bool:
 
     for i in range(n):
         j = (i + 1) % n
-        if _segments_intersect(p1, p2, polygon[i], polygon[j]):
+        if segments_intersect(p1, p2, polygon[i], polygon[j]):
             return True
 
     return False
 
 
-def _segments_intersect(p1: Point, p2: Point, p3: Point, p4: Point) -> bool:
-    """
-    Check if two line segments intersect (excluding endpoints touching).
-
-    Uses cross product method.
-    """
-    def cross(o: Point, a: Point, b: Point) -> float:
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    d1 = cross(p3, p4, p1)
-    d2 = cross(p3, p4, p2)
-    d3 = cross(p1, p2, p3)
-    d4 = cross(p1, p2, p4)
-
-    # Check if segments straddle each other
-    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and \
-       ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)):
-        return True
-
-    # Check for collinear cases
-    eps = 1e-10
-    if abs(d1) < eps and _on_segment(p3, p1, p4):
-        return True
-    if abs(d2) < eps and _on_segment(p3, p2, p4):
-        return True
-    if abs(d3) < eps and _on_segment(p1, p3, p2):
-        return True
-    if abs(d4) < eps and _on_segment(p1, p4, p2):
-        return True
-
-    return False
-
-
-def _on_segment(p: Point, q: Point, r: Point) -> bool:
-    """Check if point q lies on segment pr."""
-    return (min(p[0], r[0]) <= q[0] <= max(p[0], r[0]) and
-            min(p[1], r[1]) <= q[1] <= max(p[1], r[1]))

@@ -70,17 +70,19 @@ Code must run on Python 3.9 (KiCad on macOS): no `X | None` in annotations. Modu
 
 2. **geometry.py**: Extracts board geometry (outline, traces, pads, components) from parsed PCB data into a `BoardGeometry` dataclass.
 
+   `planar_subdivision.py` cuts the board into `regions.py` regions at the bend lines, and `fold_recipes.py` decides which folds move each region.
+
 3. **markers.py**: Detects fold markers from a configurable User layer (default: User.1). Uses dimension-first detection: starts from each dimension's start point and finds the containing parallel line pair. This avoids mismatch when markers are close together. Fold axis direction is normalized for consistency (horizontal folds: +X, vertical folds: +Y) to ensure parallel folds have consistent perpendicular directions.
 
 4. **bend_transform.py**: Transforms 2D flat geometry into 3D bent geometry using recipe-based fold application. Each region has a fold_recipe specifying which folds affect it and how (IN_ZONE or AFTER).
 
 5. **mesh.py**: Builds each display layer. `board_mesh.py` and `trace_mesh.py` split their work into an angle-independent part and a fast transform, so changing an angle does not triangulate again. `polygon_ops.py` and `triangulation.py` hold the 2D geometry.
 
-6. **viewer.py**: wxPython + OpenGL viewer window (`FlexViewerFrame`). Uses `wx.glcanvas` for rendering - no external 3D libraries needed since these are bundled with KiCad.
+6. **viewer.py**: viewer window (`FlexViewerFrame`) with its controls; `gl_canvas.py` does the OpenGL drawing. Uses `wx.glcanvas` for rendering - no external 3D libraries needed since these are bundled with KiCad.
 
 7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it.
 
-8. **step_export.py**: Built-in STEP export through `step_writer.py` (pure Python). `step_export_ocp.py` is an optional exporter based on build123d.
+8. **step_export.py**: Built-in STEP export through `step_writer.py` (pure Python). `step_export_ocp.py` is an optional exporter based on build123d; `ocp_shapes.py` makes its faces and solids, `ocp_shell.py` sews them into one.
 
 ### KiCad Plugin Entry Point
 

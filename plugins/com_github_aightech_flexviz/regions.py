@@ -111,11 +111,6 @@ class RegionIndex:
         return None
 
 
-def build_region_index(regions: list[Region], cell_size: float = 2.0) -> RegionIndex:
-    """Build a spatial index for fast point-in-region queries."""
-    return RegionIndex(regions, cell_size)
-
-
 # Module-level cache for the spatial index, keyed by id of region list
 _region_index_cache: dict[int, RegionIndex] = {}
 

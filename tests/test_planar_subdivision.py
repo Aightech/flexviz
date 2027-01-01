@@ -642,3 +642,18 @@ class TestRegionIndex:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestSegmentsIntersect:
+    """Touching counts as crossing unless the caller says otherwise."""
+
+    @pytest.mark.parametrize("a,b,crosses,touches", [
+        (((0, 0), (2, 2)), ((0, 2), (2, 0)), True, True),
+        (((0, 0), (2, 0)), ((1, 0), (1, 2)), False, True),
+        (((0, 0), (2, 0)), ((1, 0), (3, 0)), False, True),
+        (((0, 0), (2, 0)), ((0, 1), (2, 1)), False, False),
+    ])
+    def test_crossing_and_touching(self, a, b, crosses, touches):
+        from polygon_ops import segments_intersect
+        assert segments_intersect(*a, *b) is touches
+        assert segments_intersect(*a, *b, touching=False) is crosses

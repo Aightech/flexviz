@@ -56,23 +56,6 @@ except ImportError:
     pass
 
 
-def get_loader_status() -> dict:
-    """
-    Get status of available model loaders.
-
-    Returns:
-        Dict with loader availability and capabilities
-    """
-    return {
-        'occ': _occ_available,
-        'trimesh': _trimesh_available,
-        'native_wrl': True,  # Always available
-        'step_support': _occ_available or _trimesh_available,
-        'wrl_support': True,
-        'best_loader': 'occ' if _occ_available else ('trimesh' if _trimesh_available else 'native_wrl'),
-    }
-
-
 @dataclass
 class LoadedModel:
     """A loaded 3D model."""

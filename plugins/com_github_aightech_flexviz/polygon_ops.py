@@ -167,3 +167,24 @@ def get_interior_test_point(region: Polygon) -> Point:
 
     # Fallback to centroid
     return polygon_centroid(region)
+
+
+def segments_intersect(p1: Point, p2: Point, p3: Point, p4: Point, touching: bool = True) -> bool:
+    """
+    Check if segment (p1, p2) intersects segment (p3, p4).
+
+    Args:
+        touching: Also count segments that only touch or overlap along a line
+    """
+    d1, d2 = cross_product_2d(p3, p4, p1), cross_product_2d(p3, p4, p2)
+    d3, d4 = cross_product_2d(p1, p2, p3), cross_product_2d(p1, p2, p4)
+    if min(d1, d2) < 0 < max(d1, d2) and min(d3, d4) < 0 < max(d3, d4):
+        return True
+
+    def on_segment(distance, a, q, b):
+        return (abs(distance) < 1e-9
+                and min(a[0], b[0]) <= q[0] + 1e-9 <= max(a[0], b[0]) + 1e-9
+                and min(a[1], b[1]) <= q[1] + 1e-9 <= max(a[1], b[1]) + 1e-9)
+
+    return touching and (on_segment(d1, p3, p1, p4) or on_segment(d2, p3, p2, p4)
+                         or on_segment(d3, p1, p3, p2) or on_segment(d4, p1, p4, p2))

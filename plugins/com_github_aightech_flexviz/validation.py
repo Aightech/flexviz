@@ -20,6 +20,11 @@ except ImportError:
     from geometry import BoardGeometry, BoundingBox
     from config import FlexConfig
 
+try:
+    from .polygon_ops import segments_intersect
+except ImportError:
+    from polygon_ops import segments_intersect
+
 
 @dataclass
 class ValidationWarning:
@@ -98,30 +103,12 @@ def _bbox_overlaps_bend_zone(bbox: BoundingBox, marker: FoldMarker) -> bool:
         ]
 
         for edge_p1, edge_p2 in bbox_edges:
-            if _segments_intersect(p1, p2, edge_p1, edge_p2):
+            if segments_intersect(p1, p2, edge_p1, edge_p2, touching=False):
                 return True
 
     # Check if bend zone is entirely inside bbox
     if (bbox.min_x <= bend_zone[0][0] <= bbox.max_x and
         bbox.min_y <= bend_zone[0][1] <= bbox.max_y):
-        return True
-
-    return False
-
-
-def _segments_intersect(p1: tuple[float, float], p2: tuple[float, float],
-                        p3: tuple[float, float], p4: tuple[float, float]) -> bool:
-    """Check if two line segments intersect."""
-    def cross(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    d1 = cross(p3, p4, p1)
-    d2 = cross(p3, p4, p2)
-    d3 = cross(p1, p2, p3)
-    d4 = cross(p1, p2, p4)
-
-    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and \
-       ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)):
         return True
 
     return False
