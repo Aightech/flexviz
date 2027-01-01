@@ -5,13 +5,12 @@ Creates 3D meshes for the PCB board outline with fold region splitting,
 cutout handling, and bend transformations.
 """
 
-import math
 
 try:
-    from .geometry import Polygon, BoardGeometry, subdivide_polygon, refine_outline_for_folds
-    from .bend_transform import FoldDefinition, FoldRecipe, transform_point, transform_point_and_normal, recipe_from_region
+    from .geometry import Polygon, subdivide_polygon, refine_outline_for_folds
+    from .bend_transform import transform_point_and_normal
     from .markers import FoldMarker
-    from .planar_subdivision import split_board_into_regions, Region, find_containing_region
+    from .planar_subdivision import split_board_into_regions, Region
     from .triangulation import triangulate_polygon, triangulate_with_holes
     from .mesh_types import (
         Mesh, COLOR_BOARD, COLOR_CUTOUT, get_region_recipe,
@@ -19,10 +18,10 @@ try:
         PrecomputedBoardData, PrecomputedRegionData,
     )
 except ImportError:
-    from geometry import Polygon, BoardGeometry, subdivide_polygon, refine_outline_for_folds
-    from bend_transform import FoldDefinition, FoldRecipe, transform_point, transform_point_and_normal, recipe_from_region
+    from geometry import Polygon, subdivide_polygon, refine_outline_for_folds
+    from bend_transform import transform_point_and_normal
     from markers import FoldMarker
-    from planar_subdivision import split_board_into_regions, Region, find_containing_region
+    from planar_subdivision import split_board_into_regions, Region
     from triangulation import triangulate_polygon, triangulate_with_holes
     from mesh_types import (
         Mesh, COLOR_BOARD, COLOR_CUTOUT, get_region_recipe,

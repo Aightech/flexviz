@@ -7,13 +7,11 @@ based on Eberly's "Triangulation by Ear Clipping" algorithm.
 
 try:
     from .polygon_ops import (
-        signed_area, ensure_ccw, ensure_cw, cross_product_2d,
-        is_convex_vertex, is_reflex_vertex_pts, point_in_triangle, point_in_polygon
+        ensure_ccw, ensure_cw, is_convex_vertex, is_reflex_vertex_pts, point_in_triangle,
     )
 except ImportError:
     from polygon_ops import (
-        signed_area, ensure_ccw, ensure_cw, cross_product_2d,
-        is_convex_vertex, is_reflex_vertex_pts, point_in_triangle, point_in_polygon
+        ensure_ccw, ensure_cw, is_convex_vertex, is_reflex_vertex_pts, point_in_triangle,
     )
 
 

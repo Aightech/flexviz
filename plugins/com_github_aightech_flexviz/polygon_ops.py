@@ -6,8 +6,7 @@ Consolidated from mesh.py and planar_subdivision.py to eliminate duplication.
 
 import math
 
-
-# Type alias matching planar_subdivision convention
+# Type aliases
 Point = tuple[float, float]
 Polygon = list[Point]
 
@@ -110,3 +109,61 @@ def point_in_triangle(p: Point, a: Point, b: Point, c: Point) -> bool:
 def points_equal(p1: Point, p2: Point, eps: float = 1e-9) -> bool:
     """Check if two points are equal within tolerance."""
     return abs(p1[0] - p2[0]) < eps and abs(p1[1] - p2[1]) < eps
+
+
+def polygon_centroid(polygon: Polygon) -> Point:
+    """Calculate centroid of a polygon."""
+    if len(polygon) == 0:
+        return (0.0, 0.0)
+    cx = sum(v[0] for v in polygon) / len(polygon)
+    cy = sum(v[1] for v in polygon) / len(polygon)
+    return (cx, cy)
+
+
+def get_interior_test_point(region: Polygon) -> Point:
+    """
+    Get a point that is definitely inside the region.
+
+    Uses the midpoint of an edge, offset slightly inward based on winding order.
+    Falls back to centroid if edge-based method fails.
+    """
+    if len(region) < 3:
+        return polygon_centroid(region)
+
+    area = signed_area(region)
+
+    # Try multiple edges to find a good test point
+    for i in range(len(region)):
+        p1 = region[i]
+        p2 = region[(i + 1) % len(region)]
+
+        # Midpoint of edge
+        mid_x = (p1[0] + p2[0]) / 2
+        mid_y = (p1[1] + p2[1]) / 2
+
+        # Edge direction
+        dx = p2[0] - p1[0]
+        dy = p2[1] - p1[1]
+        length = math.sqrt(dx * dx + dy * dy)
+        if length < 1e-10:
+            continue
+
+        # Normal direction (perpendicular to edge)
+        # For CCW polygon (positive area), inward is to the left: (-dy, dx)
+        # For CW polygon (negative area), inward is to the right: (dy, -dx)
+        if area > 0:
+            nx, ny = -dy / length, dx / length
+        else:
+            nx, ny = dy / length, -dx / length
+
+        # Offset slightly inward
+        offset = min(length * 0.01, 0.1)
+        test_x = mid_x + nx * offset
+        test_y = mid_y + ny * offset
+
+        # Verify this point is inside the region
+        if point_in_polygon((test_x, test_y), region):
+            return (test_x, test_y)
+
+    # Fallback to centroid
+    return polygon_centroid(region)

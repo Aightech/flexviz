@@ -13,9 +13,11 @@ Handles KiCad environment variable expansion for model paths.
 import os
 import re
 import math
-from pathlib import Path
-from dataclasses import dataclass, field
-from typing import Optional, Tuple, List
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from .mesh_types import Mesh
 
 
 def _get_mesh_class():
@@ -269,34 +271,6 @@ def expand_kicad_vars(path: str, pcb_dir: str = None, pcb=None) -> Optional[str]
     if library:
         folders += installed_model_dirs(library.group(1) or "")
     return first_existing(path.replace(variable.group(0), folder) for folder in folders)
-
-
-def get_model_paths(component, pcb_dir: str = None) -> list[tuple[str, dict]]:
-    """
-    Get resolved model paths for a component.
-
-    Args:
-        component: ComponentGeometry with models list
-        pcb_dir: Directory of the PCB file
-
-    Returns:
-        List of (resolved_path, model_info) tuples for models that exist
-    """
-    result = []
-
-    for model in component.models:
-        if model.hide:
-            continue
-
-        resolved = expand_kicad_vars(model.path, pcb_dir)
-        if resolved:
-            result.append((resolved, {
-                'offset': model.offset,
-                'scale': model.scale,
-                'rotate': model.rotate,
-            }))
-
-    return result
 
 
 # =============================================================================
@@ -898,43 +872,3 @@ def apply_model_transform(
                 result.add_quad(face[0], face[1], face[2], face[3], color)
 
     return result
-
-
-def create_component_model_mesh(
-    component,
-    pcb_dir: str = None,
-    pcb_thickness: float = 0
-) -> Optional['Mesh']:
-    """
-    Create a mesh for a component from its 3D model.
-
-    Uses graceful degradation to load models with available loaders.
-
-    Args:
-        component: ComponentGeometry with models list
-        pcb_dir: Directory of PCB file for relative paths
-        pcb_thickness: Board thickness for positioning
-
-    Returns:
-        Transformed Mesh or None if no model could be loaded
-    """
-    model_paths = get_model_paths(component, pcb_dir)
-
-    for resolved_path, model_info in model_paths:
-        loaded = load_model(resolved_path)
-        if loaded:
-            # Apply transforms
-            is_back = component.layer == "B.Cu"
-            transformed = apply_model_transform(
-                loaded.mesh,
-                component.center,
-                component.angle,
-                model_info['offset'],
-                model_info['scale'],
-                model_info['rotate'],
-                pcb_thickness,
-                is_back
-            )
-            return transformed
-
-    return None

@@ -6,13 +6,12 @@ Extracts and organizes board geometry into structures suitable for
 """
 
 from dataclasses import dataclass, field
-from typing import Optional
 import math
 
 try:
-    from .kicad_parser import KiCadPCB, TraceSegment, Footprint, Pad, CircleCutout
+    from .kicad_parser import KiCadPCB
 except ImportError:
-    from kicad_parser import KiCadPCB, TraceSegment, Footprint, Pad, CircleCutout
+    from kicad_parser import KiCadPCB
 
 
 @dataclass

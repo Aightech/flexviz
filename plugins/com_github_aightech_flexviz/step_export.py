@@ -12,18 +12,16 @@ from dataclasses import dataclass
 try:
     from .step_writer import StepWriter, _normalize, _cross, _sub, _add, _scale, _dot
     from .bend_transform import (
-        FoldDefinition, transform_point, compute_normal,
-        _rotation_matrix_around_axis, _apply_rotation, _multiply_matrices,
-        recipe_from_region,
+        transform_point, compute_normal, _rotation_matrix_around_axis, _apply_rotation,
+        _multiply_matrices, recipe_from_region,
     )
     from .planar_subdivision import split_board_into_regions, find_containing_region
     from .stiffener import extract_stiffeners
 except ImportError:
     from step_writer import StepWriter, _normalize, _cross, _sub, _add, _scale, _dot
     from bend_transform import (
-        FoldDefinition, transform_point, compute_normal,
-        _rotation_matrix_around_axis, _apply_rotation, _multiply_matrices,
-        recipe_from_region,
+        transform_point, compute_normal, _rotation_matrix_around_axis, _apply_rotation,
+        _multiply_matrices, recipe_from_region,
     )
     from planar_subdivision import split_board_into_regions, find_containing_region
     from stiffener import extract_stiffeners
@@ -316,11 +314,6 @@ def is_step_export_available():
     return True
 
 
-def _marker_to_fold_def(marker):
-    """Convert a FoldMarker to a FoldDefinition."""
-    return FoldDefinition.from_marker(marker)
-
-
 def _recipe_with_fold_defs(recipe):
     """Convert a region fold_recipe to use FoldDefinitions. Delegates to bend_transform.recipe_from_region."""
     # Create a minimal object with fold_recipe attribute for the canonical function
@@ -486,18 +479,6 @@ def _is_bend_region(recipe):
         return False
     last_entry = recipe[-1]
     return last_entry[1] == "IN_ZONE"
-
-
-def _get_bend_info(recipe):
-    """Get the fold definition and entry info for a bend region's active fold."""
-    if not recipe:
-        return None, None, False
-    last_entry = recipe[-1]
-    if last_entry[1] != "IN_ZONE":
-        return None, None, False
-    marker = last_entry[0]
-    entered_from_back = last_entry[2] if len(last_entry) > 2 else False
-    return _marker_to_fold_def(marker), last_entry[1], entered_from_back
 
 
 def _build_bend_region_solid(writer, region, recipe_with_defs, thickness,

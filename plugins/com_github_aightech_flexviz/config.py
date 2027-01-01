@@ -4,7 +4,7 @@ Configuration for flex PCB visualization.
 Defines settings for flex thickness, stiffener regions, and validation parameters.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Union
 import json
 from pathlib import Path
@@ -44,31 +44,6 @@ class FlexConfig:
 
     # Mesh quality
     bend_subdivisions: int = 8  # Number of strips in bend zone for smooth rendering
-
-    def validate(self) -> list[str]:
-        """
-        Validate configuration values.
-
-        Returns:
-            List of error messages (empty if valid)
-        """
-        errors = []
-
-        if self.flex_thickness <= 0:
-            errors.append(f"flex_thickness must be positive, got {self.flex_thickness}")
-
-        if self.stiffener_thickness < 0:
-            errors.append(f"stiffener_thickness cannot be negative, got {self.stiffener_thickness}")
-
-        if self.min_bend_radius_factor < 1.0:
-            errors.append(f"min_bend_radius_factor should be >= 1.0, got {self.min_bend_radius_factor}")
-
-        if self.bend_subdivisions < 1:
-            errors.append(f"bend_subdivisions must be >= 1, got {self.bend_subdivisions}")
-        if self.bend_subdivisions > 32:
-            errors.append(f"bend_subdivisions {self.bend_subdivisions} is excessive (max recommended: 32)")
-
-        return errors
 
     @property
     def min_bend_radius(self) -> float:

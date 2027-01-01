@@ -9,33 +9,31 @@ import math
 
 try:
     from .geometry import (
-        Polygon, LineSegment, BoardGeometry, PadGeometry,
-        ComponentGeometry, subdivide_polygon, line_segment_to_ribbon,
-        pad_to_polygon, component_to_box
+        LineSegment, PadGeometry, ComponentGeometry, line_segment_to_ribbon, pad_to_polygon,
+        component_to_box,
     )
-    from .bend_transform import FoldDefinition, FoldRecipe, transform_point, transform_point_and_normal, recipe_from_region
+    from .bend_transform import transform_point_and_normal
     from .markers import FoldMarker
-    from .planar_subdivision import Region, find_containing_region, build_region_index
-    from .model_loader import load_model, expand_kicad_vars, get_loader_status
+    from .planar_subdivision import Region, find_containing_region
+    from .model_loader import load_model, expand_kicad_vars
     from .triangulation import triangulate_polygon, triangulate_with_holes
     from .mesh_types import (
-        Mesh, COLOR_COPPER, COLOR_PAD, COLOR_COMPONENT, COLOR_STIFFENER,
-        COLOR_CUTOUT, COLOR_MODEL_3D, get_region_recipe, PrecomputedTraceData
+        Mesh, COLOR_COPPER, COLOR_PAD, COLOR_COMPONENT, COLOR_STIFFENER, COLOR_MODEL_3D,
+        get_region_recipe, PrecomputedTraceData,
     )
 except ImportError:
     from geometry import (
-        Polygon, LineSegment, BoardGeometry, PadGeometry,
-        ComponentGeometry, subdivide_polygon, line_segment_to_ribbon,
-        pad_to_polygon, component_to_box
+        LineSegment, PadGeometry, ComponentGeometry, line_segment_to_ribbon, pad_to_polygon,
+        component_to_box,
     )
-    from bend_transform import FoldDefinition, FoldRecipe, transform_point, transform_point_and_normal, recipe_from_region
+    from bend_transform import transform_point_and_normal
     from markers import FoldMarker
-    from planar_subdivision import Region, find_containing_region, build_region_index
-    from model_loader import load_model, expand_kicad_vars, get_loader_status
+    from planar_subdivision import Region, find_containing_region
+    from model_loader import load_model, expand_kicad_vars
     from triangulation import triangulate_polygon, triangulate_with_holes
     from mesh_types import (
-        Mesh, COLOR_COPPER, COLOR_PAD, COLOR_COMPONENT, COLOR_STIFFENER,
-        COLOR_CUTOUT, COLOR_MODEL_3D, get_region_recipe, PrecomputedTraceData
+        Mesh, COLOR_COPPER, COLOR_PAD, COLOR_COMPONENT, COLOR_STIFFENER, COLOR_MODEL_3D,
+        get_region_recipe, PrecomputedTraceData,
     )
 
 

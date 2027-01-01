@@ -209,7 +209,6 @@ def transform_point(
         effective_angle = fold.angle
         if entered_from_back:
             perp_dist = -perp_dist
-            effective_angle = effective_angle
 
 
         # Transform fold's local coordinate frame through cumulative rotation

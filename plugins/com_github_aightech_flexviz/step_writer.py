@@ -479,72 +479,6 @@ class StepWriter:
     # High-level: cylindrical face from 4 corners
     # -----------------------------------------------------------------
 
-    def add_cylindrical_face(self, cyl_origin, cyl_axis, cyl_ref, radius, corners,
-                             face_same_sense=True):
-        """
-        Build an ADVANCED_FACE on a CYLINDRICAL_SURFACE.
-
-        corners: [bottom_start, bottom_end, top_end, top_start]
-                 where bottom/top are the straight edges (along axis)
-                 and start/end are connected by arcs.
-
-        The face has:
-          - 2 arc edges (CIRCLE) at start and end (circumferential)
-          - 2 line edges (LINE) at bottom and top (axial)
-
-        Args:
-            cyl_origin: cylinder axis origin
-            cyl_axis: cylinder axis direction (unit)
-            cyl_ref: reference direction for cylinder (radial at angle=0)
-            radius: cylinder radius
-            corners: [p0, p1, p2, p3] - 4 corner points of the patch
-            face_same_sense: if True, face normal = surface outward normal;
-                            if False, face normal = -surface outward normal
-
-        Returns:
-            face entity ID
-        """
-        surf_id = self.cylindrical_surface(cyl_origin, cyl_axis, cyl_ref, radius)
-
-        p0, p1, p2, p3 = corners  # bottom_start, bottom_end, top_end, top_start
-
-        v0 = self.vertex_point(p0)
-        v1 = self.vertex_point(p1)
-        v2 = self.vertex_point(p2)
-        v3 = self.vertex_point(p3)
-
-        # Arc circle centers must be at the correct axial position on the cylinder axis
-        along_0 = _dot(_sub(p0, cyl_origin), cyl_axis)
-        arc_center_bottom = _add(cyl_origin, _scale(cyl_axis, along_0))
-        along_3 = _dot(_sub(p3, cyl_origin), cyl_axis)
-        arc_center_top = _add(cyl_origin, _scale(cyl_axis, along_3))
-
-        # Bottom arc: p0 -> p1 (circumferential, positive parameter direction)
-        circ_bottom = self.circle(arc_center_bottom, cyl_axis, cyl_ref, radius)
-        ec_bottom = self.edge_curve(v0, v1, circ_bottom, True)
-
-        # Right line: p1 -> p2 (axial) — shared with adjacent faces
-        ec_right, right_same_dir = self._get_or_create_line_edge(p1, p2)
-
-        # Top arc: p2 -> p3 (circumferential, negative parameter direction)
-        # Use same_sense=False so edge goes v2->v3 in decreasing angle = short CW arc
-        circ_top = self.circle(arc_center_top, cyl_axis, cyl_ref, radius)
-        ec_top = self.edge_curve(v2, v3, circ_top, False)
-
-        # Left line: p3 -> p0 (axial) — shared with adjacent faces
-        ec_left, left_same_dir = self._get_or_create_line_edge(p3, p0)
-
-        # Edge loop: p0->p1 (arc), p1->p2 (line), p2->p3 (arc), p3->p0 (line)
-        oe0 = self.oriented_edge(ec_bottom, True)
-        oe1 = self.oriented_edge(ec_right, right_same_dir)
-        oe2 = self.oriented_edge(ec_top, True)
-        oe3 = self.oriented_edge(ec_left, left_same_dir)
-
-        loop_id = self.edge_loop([oe0, oe1, oe2, oe3])
-        bound_id = self.face_outer_bound(loop_id, True)
-
-        return self.advanced_face([bound_id], surf_id, face_same_sense)
-
     def add_cylindrical_face_mixed(self, cyl_origin, cyl_axis, cyl_ref, radius,
                                    tagged_edges_3d, face_same_sense=True):
         """Build an ADVANCED_FACE on a CYLINDRICAL_SURFACE using mixed edges.
@@ -620,31 +554,6 @@ class StepWriter:
         all_faces = [top_face_id, bottom_face_id] + side_face_ids
         shell_id = self.closed_shell(all_faces)
         return self.manifold_solid_brep(shell_id)
-
-    def build_flat_faces(self, outline_3d, holes_3d, normal, thickness):
-        """Like build_flat_solid but returns face IDs instead of a brep.
-
-        Used when merging multiple regions into a single shell.
-        """
-        n = _normalize(normal)
-        offset = _scale(n, -thickness)
-        bottom_outline = [_add(v, offset) for v in outline_3d]
-        bottom_holes = None
-        if holes_3d:
-            bottom_holes = [[_add(v, offset) for v in hole] for hole in holes_3d]
-        top_face_id = self.add_planar_face(outline_3d, n, holes_3d)
-        neg_n = _scale(n, -1.0)
-        bottom_reversed = list(reversed(bottom_outline))
-        bottom_holes_reversed = None
-        if bottom_holes:
-            bottom_holes_reversed = [list(reversed(h)) for h in bottom_holes]
-        bottom_face_id = self.add_planar_face(bottom_reversed, neg_n, bottom_holes_reversed)
-        side_face_ids = self._build_side_faces(outline_3d, bottom_outline, n)
-        if holes_3d and bottom_holes:
-            for hole_top, hole_bot in zip(holes_3d, bottom_holes):
-                hole_sides = self._build_side_faces(hole_bot, hole_top, neg_n)
-                side_face_ids.extend(hole_sides)
-        return [top_face_id, bottom_face_id] + side_face_ids
 
     def _build_side_faces(self, top_verts, bottom_verts, top_normal):
         """Build side faces connecting top and bottom polygon outlines."""
@@ -949,76 +858,6 @@ class StepWriter:
         shell_id = self.closed_shell(all_faces)
         return self.manifold_solid_brep(shell_id)
 
-    def build_flat_faces_mixed(self, top_edges_3d, normal, thickness, hole_data=None):
-        """Like build_flat_solid_mixed but returns face IDs instead of a brep."""
-        n = _normalize(normal)
-        offset = _scale(n, -thickness)
-        bottom_edges_3d = []
-        for e in top_edges_3d:
-            be = dict(e)
-            be['start'] = _add(e['start'], offset)
-            be['end'] = _add(e['end'], offset)
-            if e['type'] == 'arc' and e.get('center'):
-                be['center'] = _add(e['center'], offset)
-            bottom_edges_3d.append(be)
-        bottom_edges_reversed = []
-        for e in reversed(bottom_edges_3d):
-            re_e = dict(e)
-            re_e['start'] = e['end']
-            re_e['end'] = e['start']
-            if e['type'] == 'arc':
-                re_e['ccw'] = not e.get('ccw', True)
-            bottom_edges_reversed.append(re_e)
-        top_hole_loop_ids = []
-        bottom_hole_loop_ids = []
-        all_side_face_ids = []
-        if hole_data:
-            for hd in hole_data:
-                if hd[0] == 'circle':
-                    _, center_top, center_bot, radius = hd
-                    top_loop, bot_loop, cyl_sides = self._build_circle_hole_faces(
-                        center_top, center_bot, radius, n
-                    )
-                    top_hole_loop_ids.append(top_loop)
-                    bottom_hole_loop_ids.append(bot_loop)
-                    all_side_face_ids.extend(cyl_sides)
-                else:
-                    _, hole_top_edges = hd
-                    hole_bot_edges = []
-                    for e in hole_top_edges:
-                        be = dict(e)
-                        be['start'] = _add(e['start'], offset)
-                        be['end'] = _add(e['end'], offset)
-                        if e['type'] == 'arc' and e.get('center'):
-                            be['center'] = _add(e['center'], offset)
-                        hole_bot_edges.append(be)
-                    neg_n = _scale(n, -1.0)
-                    hole_sides = self._build_side_faces_mixed(
-                        hole_bot_edges, hole_top_edges, neg_n
-                    )
-                    all_side_face_ids.extend(hole_sides)
-                    top_hole_loop_id = self._make_mixed_loop(hole_top_edges)
-                    top_hole_loop_ids.append(top_hole_loop_id)
-                    hole_bot_reversed = []
-                    for e in reversed(hole_bot_edges):
-                        re_e = dict(e)
-                        re_e['start'] = e['end']
-                        re_e['end'] = e['start']
-                        hole_bot_reversed.append(re_e)
-                    bottom_hole_loop_id = self._make_mixed_loop(hole_bot_reversed)
-                    bottom_hole_loop_ids.append(bottom_hole_loop_id)
-        top_face_id = self.add_planar_face_mixed(
-            top_edges_3d, n, top_hole_loop_ids if top_hole_loop_ids else None
-        )
-        neg_n = _scale(n, -1.0)
-        bottom_face_id = self.add_planar_face_mixed(
-            bottom_edges_reversed, neg_n,
-            bottom_hole_loop_ids if bottom_hole_loop_ids else None
-        )
-        outer_side_ids = self._build_side_faces_mixed(top_edges_3d, bottom_edges_3d, n)
-        all_side_face_ids.extend(outer_side_ids)
-        return [top_face_id, bottom_face_id] + all_side_face_ids
-
     # -----------------------------------------------------------------
     # High-level: build a bend (cylindrical) solid
     # -----------------------------------------------------------------
@@ -1098,16 +937,6 @@ class StepWriter:
         ec_rad_33, _ = self._get_or_create_line_edge(ip3, op3)  # at theta_min, along_max
 
         # Helper to get oriented edge with correct direction from edge cache
-        def _oe(ec_id, v_start, v_end):
-            """Create oriented edge, checking if direction matches the edge_curve."""
-            key = frozenset((self.vertex_point(v_start) if isinstance(v_start, tuple) else v_start,
-                             self.vertex_point(v_end) if isinstance(v_end, tuple) else v_end))
-            if key in self._edge_cache:
-                _, start_v, _ = self._edge_cache[key]
-                same_dir = (start_v == (self.vertex_point(v_start) if isinstance(v_start, tuple) else v_start))
-                return self.oriented_edge(ec_id, same_dir)
-            return self.oriented_edge(ec_id, True)
-
         # --- Face 1: Inner cylindrical (face normal inward = same_sense False) ---
         inner_surf = self.cylindrical_surface(cyl_origin, cyl_axis, cyl_ref, inner_radius)
         oe_ib_fwd = self.oriented_edge(ec_arc_ib, True)     # i0→i1 CCW
@@ -1185,12 +1014,6 @@ class StepWriter:
         top_face = self.advanced_face([ts_bound], top_surf, True)
 
         return [inner_face, outer_face, start_face, end_face, bot_face, top_face]
-
-    def build_bend_faces(self, inner_corners, outer_corners, cyl_origin, cyl_axis,
-                         cyl_ref, inner_radius, outer_radius, end_cap_pairs):
-        """Like build_bend_solid but returns face IDs instead of a brep."""
-        return self._bend_faces(inner_corners, outer_corners, cyl_origin, cyl_axis,
-                                cyl_ref, inner_radius, outer_radius, end_cap_pairs)
 
     # -----------------------------------------------------------------
     # High-level: build a tessellated solid from triangles

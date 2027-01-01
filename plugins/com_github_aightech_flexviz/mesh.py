@@ -13,23 +13,8 @@ This module re-exports everything from the focused sub-modules
 # ---------------------------------------------------------------------------
 
 try:
-    from .triangulation import (                                      # noqa: F401
-        find_mutually_visible_vertex,
-        merge_hole_into_polygon,
-        triangulate_with_holes,
-        find_reflex_vertices,
-        triangulate_polygon,
-    )
-    from .mesh_types import (                                         # noqa: F401
-        Mesh,
-        COLOR_BOARD, COLOR_COPPER, COLOR_PAD, COLOR_COMPONENT,
-        COLOR_STIFFENER, COLOR_CUTOUT, COLOR_MODEL_3D,
-        DEBUG_REGION_COLORS,
-        get_region_recipe,
-        transform_vertices_with_thickness,
-        get_debug_color,
-        snap_to_plane,
-    )
+    from .triangulation import triangulate_polygon
+    from .mesh_types import Mesh, COLOR_BOARD, COLOR_COPPER, COLOR_PAD, get_region_recipe
     from .board_mesh import (                                          # noqa: F401
         create_board_mesh_with_regions,
         precompute_board_mesh,
@@ -46,25 +31,10 @@ try:
         create_stiffener_mesh,
         create_component_3d_model_mesh,
     )
-    from .mesh_types import PrecomputedLayerData, PrecomputedBoardData, PrecomputedTraceData  # noqa: F401
+    from .mesh_types import PrecomputedLayerData
 except ImportError:
-    from triangulation import (                                       # noqa: F401
-        find_mutually_visible_vertex,
-        merge_hole_into_polygon,
-        triangulate_with_holes,
-        find_reflex_vertices,
-        triangulate_polygon,
-    )
-    from mesh_types import (                                          # noqa: F401
-        Mesh,
-        COLOR_BOARD, COLOR_COPPER, COLOR_PAD, COLOR_COMPONENT,
-        COLOR_STIFFENER, COLOR_CUTOUT, COLOR_MODEL_3D,
-        DEBUG_REGION_COLORS,
-        get_region_recipe,
-        transform_vertices_with_thickness,
-        get_debug_color,
-        snap_to_plane,
-    )
+    from triangulation import triangulate_polygon
+    from mesh_types import Mesh, COLOR_BOARD, COLOR_COPPER, COLOR_PAD, get_region_recipe
     from board_mesh import (                                           # noqa: F401
         create_board_mesh_with_regions,
         precompute_board_mesh,
@@ -81,7 +51,7 @@ except ImportError:
         create_stiffener_mesh,
         create_component_3d_model_mesh,
     )
-    from mesh_types import PrecomputedLayerData, PrecomputedBoardData, PrecomputedTraceData  # noqa: F401
+    from mesh_types import PrecomputedLayerData
 
 # Re-export polygon_ops symbols that were previously importable via mesh
 try:
@@ -94,15 +64,13 @@ except ImportError:
 # ---------------------------------------------------------------------------
 
 try:
-    from .geometry import Polygon, BoardGeometry, refine_outline_for_folds
-    from .bend_transform import FoldDefinition
+    from .geometry import BoardGeometry, refine_outline_for_folds
     from .markers import FoldMarker
-    from .planar_subdivision import split_board_into_regions, Region, clear_region_index_cache
+    from .planar_subdivision import split_board_into_regions, clear_region_index_cache
 except ImportError:
-    from geometry import Polygon, BoardGeometry, refine_outline_for_folds
-    from bend_transform import FoldDefinition
+    from geometry import BoardGeometry, refine_outline_for_folds
     from markers import FoldMarker
-    from planar_subdivision import split_board_into_regions, Region, clear_region_index_cache
+    from planar_subdivision import split_board_into_regions, clear_region_index_cache
 
 
 # ============================================================================

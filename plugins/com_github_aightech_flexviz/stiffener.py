@@ -7,7 +7,6 @@ geometry queries for validation.
 """
 
 from dataclasses import dataclass
-from typing import Optional
 
 try:
     from .kicad_parser import KiCadPCB
@@ -286,23 +285,6 @@ def point_in_polygon(point: Point, polygon: Polygon) -> bool:
     return inside
 
 
-def point_in_stiffener(point: Point, stiffeners: list[StiffenerRegion]) -> Optional[StiffenerRegion]:
-    """
-    Check if a point is inside any stiffener region.
-
-    Args:
-        point: (x, y) point to test
-        stiffeners: List of stiffener regions
-
-    Returns:
-        The StiffenerRegion containing the point, or None if not in any stiffener
-    """
-    for stiffener in stiffeners:
-        if point_in_polygon(point, stiffener.outline):
-            return stiffener
-    return None
-
-
 def segment_intersects_polygon(p1: Point, p2: Point, polygon: Polygon) -> bool:
     """
     Check if a line segment intersects a polygon boundary.
@@ -363,79 +345,3 @@ def _on_segment(p: Point, q: Point, r: Point) -> bool:
     """Check if point q lies on segment pr."""
     return (min(p[0], r[0]) <= q[0] <= max(p[0], r[0]) and
             min(p[1], r[1]) <= q[1] <= max(p[1], r[1]))
-
-
-def line_intersects_stiffener(
-    p1: Point,
-    p2: Point,
-    stiffeners: list[StiffenerRegion]
-) -> Optional[StiffenerRegion]:
-    """
-    Check if a line segment crosses any stiffener region.
-
-    A line "crosses" if it intersects the stiffener boundary or
-    passes through the interior.
-
-    Args:
-        p1, p2: Line segment endpoints
-        stiffeners: List of stiffener regions
-
-    Returns:
-        The StiffenerRegion that the line crosses, or None if no crossing
-    """
-    for stiffener in stiffeners:
-        # Check if segment intersects polygon boundary
-        if segment_intersects_polygon(p1, p2, stiffener.outline):
-            return stiffener
-
-        # Check if segment is entirely inside polygon
-        # (both endpoints inside, no boundary intersection)
-        if (point_in_polygon(p1, stiffener.outline) and
-            point_in_polygon(p2, stiffener.outline)):
-            return stiffener
-
-    return None
-
-
-def fold_line_in_stiffener(
-    center: Point,
-    axis: tuple[float, float],
-    extent: float,
-    stiffeners: list[StiffenerRegion]
-) -> Optional[StiffenerRegion]:
-    """
-    Check if a fold line (infinite line segment through center) crosses any stiffener.
-
-    Args:
-        center: Fold center point
-        axis: Fold axis direction (normalized)
-        extent: How far to extend the line in each direction
-        stiffeners: List of stiffener regions
-
-    Returns:
-        The StiffenerRegion that the fold line crosses, or None
-    """
-    # Create line segment extending from center along axis
-    dx, dy = axis
-    p1 = (center[0] - dx * extent, center[1] - dy * extent)
-    p2 = (center[0] + dx * extent, center[1] + dy * extent)
-
-    return line_intersects_stiffener(p1, p2, stiffeners)
-
-
-def get_stiffener_at_point(
-    x: float,
-    y: float,
-    stiffeners: list[StiffenerRegion]
-) -> Optional[StiffenerRegion]:
-    """
-    Get the stiffener region at a specific point (convenience wrapper).
-
-    Args:
-        x, y: Point coordinates
-        stiffeners: List of stiffener regions
-
-    Returns:
-        StiffenerRegion at point, or None
-    """
-    return point_in_stiffener((x, y), stiffeners)

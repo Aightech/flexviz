@@ -133,16 +133,6 @@ def _distance_between_parallel_lines(line1: GraphicLine, line2: GraphicLine) -> 
     return _distance_point_to_line(mid2, line1)
 
 
-def _point_between_lines(point: tuple[float, float], line1: GraphicLine, line2: GraphicLine) -> bool:
-    """Check if a point is in the region between two parallel lines."""
-    d1 = _distance_point_to_line(point, line1)
-    d2 = _distance_point_to_line(point, line2)
-    line_dist = _distance_between_parallel_lines(line1, line2)
-
-    # Point is between if sum of distances is approximately equal to line distance
-    return abs(d1 + d2 - line_dist) < line_dist * 0.5
-
-
 def _scan_variable_assignments(texts: list[dict]) -> dict[str, float]:
     """
     Scan text items for variable assignments like "a=90" or "bend_angle = 45".

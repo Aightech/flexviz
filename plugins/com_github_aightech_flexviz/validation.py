@@ -8,18 +8,16 @@ Checks for:
 """
 
 from dataclasses import dataclass, field
-from typing import Optional
-import math
 
 try:
     from .markers import FoldMarker
     from .stiffener import StiffenerRegion, segment_intersects_polygon, point_in_polygon
-    from .geometry import BoardGeometry, ComponentGeometry, BoundingBox
+    from .geometry import BoardGeometry, BoundingBox
     from .config import FlexConfig
 except ImportError:
     from markers import FoldMarker
     from stiffener import StiffenerRegion, segment_intersects_polygon, point_in_polygon
-    from geometry import BoardGeometry, ComponentGeometry, BoundingBox
+    from geometry import BoardGeometry, BoundingBox
     from config import FlexConfig
 
 
@@ -57,23 +55,6 @@ class ValidationResult:
         return [w for w in self.warnings if w.category == category]
 
 
-def _extend_fold_line(marker: FoldMarker, extent: float = 1000.0) -> tuple[tuple[float, float], tuple[float, float]]:
-    """
-    Get extended fold line endpoints for intersection testing.
-
-    The fold line runs through the center perpendicular to the fold axis.
-    """
-    # Fold axis is along the fold lines, so perpendicular is the fold direction
-    ax, ay = marker.axis
-    cx, cy = marker.center
-
-    # Extend in both directions along the fold axis
-    p1 = (cx - ax * extent, cy - ay * extent)
-    p2 = (cx + ax * extent, cy + ay * extent)
-
-    return p1, p2
-
-
 def _get_bend_zone_polygon(marker: FoldMarker) -> list[tuple[float, float]]:
     """
     Get the bend zone as a polygon (rectangle between the two fold lines).
@@ -85,12 +66,6 @@ def _get_bend_zone_polygon(marker: FoldMarker) -> list[tuple[float, float]]:
         marker.line_b_end,
         marker.line_b_start,
     ]
-
-
-def _point_in_bend_zone(point: tuple[float, float], marker: FoldMarker) -> bool:
-    """Check if a point is within the bend zone."""
-    bend_zone = _get_bend_zone_polygon(marker)
-    return point_in_polygon(point, bend_zone)
 
 
 def _bbox_overlaps_bend_zone(bbox: BoundingBox, marker: FoldMarker) -> bool:

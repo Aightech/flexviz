@@ -10,13 +10,11 @@ import math
 
 try:
     from .bend_transform import (
-        FoldRecipe, transform_point, transform_point_and_normal,
-        recipe_from_region, transform_points_batch, compute_normal,
+        FoldRecipe, recipe_from_region, transform_points_batch, compute_normal,
     )
 except ImportError:
     from bend_transform import (
-        FoldRecipe, transform_point, transform_point_and_normal,
-        recipe_from_region, transform_points_batch, compute_normal,
+        FoldRecipe, recipe_from_region, transform_points_batch, compute_normal,
     )
 
 
