@@ -1,0 +1,5 @@
+# Everything needed to run the test suite
+pytest
+pytest-cov
+numpy
+matplotlib

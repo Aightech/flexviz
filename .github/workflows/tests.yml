@@ -1,0 +1,96 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.12"]   # 3.9 is what KiCad ships on macOS
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements-dev.txt
+      - run: pytest tests
+
+  step-export:
+    name: STEP export with build123d
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt -r requirements-optional.txt
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgl1
+      - run: pytest tests/test_step_export_ocp.py tests/test_step_writer.py
+
+  kicad-linux:
+    name: KiCad ${{ matrix.kicad }} on Linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kicad: ["9.0", "10.0", "11.0.0-rc1"]
+    container:
+      image: kicad/kicad:${{ matrix.kicad }}
+      options: --user root
+    env:
+      FLEXVIZ_GUI_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            xvfb xauth libgl1-mesa-dri python3-wxgtk4.0 python3-opengl \
+            python3-numpy python3-matplotlib python3-pytest python3-venv python3-pip
+      - run: xvfb-run -a -s "-screen 0 1280x1024x24" python3 -m pytest tests -rs
+
+  kicad-windows:
+    name: KiCad 10 on Windows
+    runs-on: windows-latest
+    env:
+      FLEXVIZ_GUI_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: choco install kicad --no-progress -y
+      - name: Run the tests with KiCad's own Python
+        shell: pwsh
+        run: |
+          $python = (Get-Item "C:\Program Files\KiCad\*\bin\python.exe").FullName
+          & $python --version
+          & $python -m pip install pytest matplotlib PyOpenGL
+          & $python -m pytest tests -rs
+
+  kicad-macos:
+    name: KiCad 10 on macOS
+    runs-on: macos-latest
+    env:
+      FLEXVIZ_GUI_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install --cask kicad
+      - name: Run the tests with KiCad's own Python
+        run: |
+          python=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
+          "$python" --version
+          "$python" -m pip install pytest matplotlib PyOpenGL
+          "$python" -m pytest tests -rs
