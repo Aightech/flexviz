@@ -12,39 +12,6 @@ import time
 import wx
 import wx.glcanvas as glcanvas
 
-# Lightweight profiling — always writes wall-clock timestamps for each labelled
-# phase of the viewer load to ~/.cache/flexviz/profile.log. The file is
-# rewritten at the start of each viewer open, so it always reflects the most
-# recent session. IPC plugins run as subprocesses (stdout doesn't reach the
-# launching terminal), so a log file is the reliable channel. Overhead is
-# well under 1 ms total across the ~15 ticks per open.
-_PROFILE_LOG = os.path.join(
-    os.path.expanduser("~"), ".cache", "flexviz", "profile.log"
-)
-_PROFILE_T0 = None
-_PROFILE_FILE = None
-
-
-def _ptick(label: str) -> None:
-    """Record a profile timestamp to the log file."""
-    global _PROFILE_T0, _PROFILE_FILE
-    now = time.perf_counter()
-    if _PROFILE_T0 is None:
-        _PROFILE_T0 = now
-        try:
-            os.makedirs(os.path.dirname(_PROFILE_LOG), exist_ok=True)
-            _PROFILE_FILE = open(_PROFILE_LOG, "w", buffering=1)  # line-buffered
-            _PROFILE_FILE.write(f"# flexviz profile pid={os.getpid()}\n")
-        except Exception:
-            _PROFILE_FILE = None
-    if _PROFILE_FILE is None:
-        return
-    elapsed_ms = (now - _PROFILE_T0) * 1000.0
-    try:
-        _PROFILE_FILE.write(f"[flexviz {elapsed_ms:8.1f} ms] {label}\n")
-    except Exception:
-        pass
-
 # Check for PyOpenGL and provide helpful error message if missing
 try:
     from OpenGL.GL import *
@@ -933,7 +900,6 @@ class FlexViewerFrame(wx.Frame):
     def __init__(self, parent=None, board_geometry=None, fold_markers=None,
                  config: FlexConfig = None, pcb: KiCadPCB = None, pcb_filepath: str = None,
                  kicad_ipc=None):
-        _ptick("FlexViewerFrame.__init__ start")
         super().__init__(
             parent,
             title="Flex PCB Viewer",
@@ -988,9 +954,7 @@ class FlexViewerFrame(wx.Frame):
         self._cached_active_regions = None
         self._cached_stiffeners = None
 
-        _ptick("init_ui begin")
         self.init_ui()
-        _ptick("init_ui end")
         # Status bar for build progress feedback ("Loading 3D models 100/563", etc.)
         self.CreateStatusBar()
         self.SetStatusText("Ready")
@@ -999,7 +963,6 @@ class FlexViewerFrame(wx.Frame):
         # Defer initial mesh build until after the frame is shown,
         # so the GUI appears immediately and layers load progressively.
         wx.CallAfter(self.update_mesh)
-        _ptick("FlexViewerFrame.__init__ end (frame shown next)")
 
     def _set_status(self, text: str) -> None:
         """Thread-safe status-bar update. Safe to call from any thread."""
@@ -1328,7 +1291,6 @@ class FlexViewerFrame(wx.Frame):
         viewer_self = self  # capture for background thread
         progress = lambda text: viewer_self._set_status(text)
 
-        _ptick("update_mesh: dispatching background thread")
         self._set_status("Building geometry…")
 
         def deliver(layer_name, mesh):
@@ -1338,7 +1300,6 @@ class FlexViewerFrame(wx.Frame):
             viewer_self.canvas.set_single_layer(layer_name, mesh, visibility.get(layer_name, False))
             if mesh and getattr(mesh, 'vertices', None):
                 viewer_self._layers_built.add(layer_name)
-            _ptick(f"layer painted: {layer_name}")
 
         def background_build():
             """Build all layers sequentially in a background thread.
@@ -1350,20 +1311,16 @@ class FlexViewerFrame(wx.Frame):
             layers actually have current data.
             """
             try:
-                _ptick("bg: compute_regions start")
                 regions, active_regions = compute_regions(
                     board, markers, num_subs, bend_enabled
                 )
-                _ptick("bg: compute_regions done")
                 # Cache regions for focused single-layer rebuilds.
                 viewer_self._cached_regions = regions
                 viewer_self._cached_active_regions = active_regions
                 viewer_self._cached_stiffeners = stiffeners
 
                 # Board first — it auto-centers the camera
-                _ptick("bg: build_board_layer start")
                 mesh = build_board_layer(board, markers, 1.0, num_subs, debug_reg, bend_enabled)
-                _ptick("bg: build_board_layer done")
                 wx.CallAfter(deliver, 'board', mesh)
 
                 # Order: cheap-and-on-by-default first so they paint quickly,
@@ -1385,16 +1342,13 @@ class FlexViewerFrame(wx.Frame):
                         # user later turns this layer on, on_display_option_changed
                         # decides whether to flip visibility or spawn a focused
                         # rebuild based on _layers_built.
-                        _ptick(f"bg: skip {name} (hidden)")
                         continue
-                    _ptick(f"bg: build {name} start")
                     progress(f"Building {name}…")
                     try:
                         layer_mesh = fn()
                     except Exception as e:
                         print(f"Warning: failed to build {name}: {e}")
                         layer_mesh = Mesh()
-                    _ptick(f"bg: build {name} done")
                     wx.CallAfter(deliver, name, layer_mesh)
 
                 # Precompute angle-independent data for fast retransform on
@@ -1402,13 +1356,11 @@ class FlexViewerFrame(wx.Frame):
                 # and this generation is still current.
                 if bend_enabled and generation == viewer_self._mesh_generation:
                     try:
-                        _ptick("bg: precompute_all_layers start")
                         precomputed = precompute_all_layers(
                             board, markers, num_subs,
                             subdivide_length=1.0,
                             debug_regions=debug_reg,
                         )
-                        _ptick("bg: precompute_all_layers done")
                         # Store on main thread to avoid races
                         def _cache_precomputed():
                             if generation == viewer_self._mesh_generation:
@@ -1718,10 +1670,8 @@ class FlexViewerFrame(wx.Frame):
 
         def worker():
             try:
-                _ptick(f"focused-rebuild: {name} start")
                 progress(f"Building {name}…")
                 layer_mesh = builders[name]()
-                _ptick(f"focused-rebuild: {name} done")
 
                 def _deliver():
                     if my_gen != viewer_self._mesh_generation:

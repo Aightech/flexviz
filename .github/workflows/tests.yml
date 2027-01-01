@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -r requirements-dev.txt
-      - run: pytest tests
+      - run: pytest tests -rs
 
   step-export:
     name: STEP export with build123d
@@ -80,6 +80,10 @@ jobs:
           & $python --version
           & $python -m pip install pytest matplotlib PyOpenGL
           & $python -m pytest tests -rs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Our old instructions also installed this, and issue #1 reports a hang with it
+          & $python -m pip install PyOpenGL_accelerate
+          if ($LASTEXITCODE -eq 0) { & $python -m pytest tests/test_viewer_window.py -rs }
 
   kicad-macos:
     name: KiCad 10 on macOS

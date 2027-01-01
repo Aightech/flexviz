@@ -328,27 +328,15 @@ def build_3d_models_layer(board, active_regions, pcb_dir=None, pcb=None,
             "Loading 3D models: 150/563 (84 loaded, 66 missing)". Used to
             drive the viewer's status bar so the GUI shows life during
             the long STEP/WRL load.
-
-    Diagnostics are also written to ~/.cache/flexviz/profile.log via _ptick.
     """
-    try:
-        from .viewer import _ptick
-    except Exception:
-        try:
-            from viewer import _ptick
-        except Exception:
-            _ptick = lambda _: None
-
     mesh = Mesh()
     if not pcb_dir:
-        _ptick("3d_models: SKIPPED — pcb_dir is empty/None (board file path unknown)")
         if on_progress:
             on_progress("3D models: no PCB directory (cannot resolve model paths)")
         mesh.compute_normals()
         return mesh
 
     n_comps = len(board.components) if board.components else 0
-    _ptick(f"3d_models: pcb_dir={pcb_dir} components={n_comps}")
     if on_progress:
         on_progress(f"Loading 3D models: 0/{n_comps}…")
 
@@ -359,12 +347,6 @@ def build_3d_models_layer(board, active_regions, pcb_dir=None, pcb=None,
     PROGRESS_EVERY = 25
     for i, comp in enumerate(board.components):
         if i and (i % PROGRESS_EVERY == 0):
-            msg = (
-                f"3d_models: progress {i}/{n_comps} "
-                f"(loaded={n_succeeded} failed={n_empty_mesh} "
-                f"no_ref={n_no_models})"
-            )
-            _ptick(msg)
             if on_progress:
                 on_progress(
                     f"Loading 3D models: {i}/{n_comps} "
@@ -387,11 +369,6 @@ def build_3d_models_layer(board, active_regions, pcb_dir=None, pcb=None,
         else:
             n_empty_mesh += 1
 
-    _ptick(
-        f"3d_models: DONE loaded={n_succeeded} "
-        f"empty/failed={n_empty_mesh} no_models_ref={n_no_models} "
-        f"total_verts={len(mesh.vertices)}"
-    )
     if on_progress:
         on_progress(
             f"3D models: {n_succeeded} loaded, "

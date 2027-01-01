@@ -38,6 +38,8 @@ try:
     from OCP.TopLoc import TopLoc_Location
     from OCP.TopoDS import TopoDS
     from OCP.ShapeFix import ShapeFix_Solid
+    if not hasattr(TopoDS, "Shell_s"):
+        raise ImportError("OCP 8 renamed the functions used here")
     OCP_AVAILABLE = True
 except ImportError:
     OCP_AVAILABLE = False

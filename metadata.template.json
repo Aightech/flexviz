@@ -1,8 +1,8 @@
 {
     "$schema": "https://go.kicad.org/pcm/schemas/v1",
     "name": "Flex Viewer",
-    "description": "Visualize bent/folded flex PCBs in 3D. Create fold markers, adjust bend angles interactively, and export to OBJ/STL/STEP formats.",
-    "description_full": "KiCad Flex Viewer is a plugin for visualizing folded/bent flex PCBs in an interactive 3D window.\n\nFeatures:\n- Visual fold markers using two-point placement\n- Real-time 3D preview with adjustable bend angles\n- Multiple display modes (outline, traces, pads, components, 3D models)\n- Stiffener region visualization\n- Design validation (bend radius, stiffener conflicts)\n- Export to OBJ, STL, and STEP formats\n\nUsage:\n1. Draw a line on User.1 layer where you want the fold\n2. Select the line and click 'Create Fold'\n3. Click 'Open Fold Viewer' to see the bent PCB in 3D\n4. Adjust angles, toggle display options, export as needed",
+    "description": "See your flex PCB folded in 3D. Mark folds on the board, adjust bend angles interactively, and export to STEP, OBJ or STL.",
+    "description_full": "Flex Viewer shows a flex PCB in its folded shape, in an interactive 3D window.\n\nFeatures:\n- Mark a fold by selecting a line and entering the angle and bend radius\n- Adjust every bend angle live in 3D\n- Show traces, pads, components, 3D models and stiffeners\n- Warnings for tight bends, and for stiffeners or components in a bend\n- Export the folded board to STEP, OBJ or STL\n\nUsage:\n1. Draw a line on User.1 where the board should fold\n2. Select the line and click 'Create Fold'\n3. Click 'Open Fold Viewer'",
     "identifier": "com.github.aightech.flexviz",
     "type": "plugin",
     "author": {
@@ -14,18 +14,6 @@
     "license": "MIT",
     "resources": {
         "homepage": "https://github.com/Aightech/flexviz",
-        "icon": "plugins/resources/icon.png"
-    },
-    "versions": [
-        {
-            "version": "{{VERSION}}",
-            "status": "stable",
-            "kicad_version": "7.0",
-            "kicad_version_max": "10.99",
-            "download_url": "https://github.com/Aightech/flexviz/releases/download/v{{VERSION}}/flexviz-{{VERSION}}.zip",
-            "download_sha256": "{{SHA256}}",
-            "download_size": {{DOWNLOAD_SIZE}},
-            "install_size": {{INSTALL_SIZE}}
-        }
-    ]
+        "issues": "https://github.com/Aightech/flexviz/issues"
+    }
 }

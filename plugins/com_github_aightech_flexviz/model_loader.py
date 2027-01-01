@@ -204,51 +204,33 @@ def extract_embedded_model(embed_url: str, pcb, pcb_dir: str = None) -> Optional
     return None
 
 
-KICAD_ENV_VARS = {
-    "KICAD10_3DMODEL_DIR": [
-        "/usr/share/kicad/3dmodels",
-        "/usr/local/share/kicad/3dmodels",
-        os.path.expanduser("~/.local/share/kicad/10.0/3dmodels"),
-        "C:/Program Files/KiCad/10.0/share/kicad/3dmodels",
-    ],
-    "KICAD9_3DMODEL_DIR": [
-        "/usr/share/kicad/3dmodels",
-        "/usr/local/share/kicad/3dmodels",
-        os.path.expanduser("~/.local/share/kicad/9.0/3dmodels"),
-        "C:/Program Files/KiCad/9.0/share/kicad/3dmodels",
-    ],
-    "KICAD8_3DMODEL_DIR": [
-        "/usr/share/kicad/3dmodels",
-        os.path.expanduser("~/.local/share/kicad/8.0/3dmodels"),
-        "C:/Program Files/KiCad/8.0/share/kicad/3dmodels",
-    ],
-    "KICAD7_3DMODEL_DIR": [
-        "/usr/share/kicad/3dmodels",
-        os.path.expanduser("~/.local/share/kicad/7.0/3dmodels"),
-    ],
-    "KICAD6_3DMODEL_DIR": [
-        "/usr/share/kicad/3dmodels",
-        os.path.expanduser("~/.local/share/kicad/6.0/3dmodels"),
-    ],
-    "KISYS3DMOD": [
-        "/usr/share/kicad/3dmodels",
-        os.path.expanduser("~/.local/share/kicad/3dmodels"),
-    ],
-}
+def installed_model_dirs(version: str) -> list[str]:
+    """Folders where KiCad's own 3D model library may be installed.
 
-# Additional search paths for user libraries
-# Maps folder names (from relative paths) to actual locations
-USER_3DMODEL_PATHS = {
-    "00_lcsc.3dshapes": [
-        os.path.expanduser("~/KICAD/kicad_libs/easyeda_library/00_lcsc.3dshapes"),
-        os.path.expanduser("~/.local/share/kicad/3rdparty/00_lcsc.3dshapes"),
-    ],
-    "step": [
-        os.path.expanduser("~/KICAD/kicad_libs/custom_kicad_library/step"),
-        os.path.expanduser("~/.local/share/kicad/3rdparty/step"),
-    ],
-    # Add more mappings as needed
-}
+    Args:
+        version: KiCad major version, e.g. "10", or "" when not known
+    """
+    folders = [
+        "/usr/share/kicad/3dmodels",
+        "/usr/local/share/kicad/3dmodels",
+        "/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels",
+    ]
+    if version:
+        folders += [
+            os.path.expanduser(f"~/.local/share/kicad/{version}.0/3dmodels"),
+            f"C:/Program Files/KiCad/{version}.0/share/kicad/3dmodels",
+        ]
+    return folders
+
+
+def user_model_dirs() -> list[str]:
+    """Extra library folders, listed like PATH in the FLEXVIZ_3DMODEL_DIRS variable."""
+    return [d for d in os.environ.get("FLEXVIZ_3DMODEL_DIRS", "").split(os.pathsep) if d]
+
+
+def first_existing(paths) -> Optional[str]:
+    """The first path that exists, or None."""
+    return next((p for p in paths if os.path.exists(p)), None)
 
 
 def expand_kicad_vars(path: str, pcb_dir: str = None, pcb=None) -> Optional[str]:
@@ -267,57 +249,26 @@ def expand_kicad_vars(path: str, pcb_dir: str = None, pcb=None) -> Optional[str]
     if path.startswith("kicad-embed://"):
         return extract_embedded_model(path, pcb, pcb_dir)
 
-    # Handle relative paths
-    if path.startswith("../") or path.startswith("./"):
-        # First try relative to PCB directory
-        if pcb_dir:
-            resolved = os.path.normpath(os.path.join(pcb_dir, path))
-            if os.path.exists(resolved):
-                return resolved
+    if path.startswith(("../", "./")):
+        in_library = re.sub(r"^(\.\.?/)+", "", path)
+        candidates = [os.path.normpath(os.path.join(pcb_dir, path))] if pcb_dir else []
+        candidates += [os.path.join(folder, in_library) for folder in user_model_dirs()]
+        return first_existing(candidates)
 
-        # Try user library search paths
-        # Extract the folder name from the path (e.g., "00_lcsc.3dshapes" from "../00_lcsc.3dshapes/file.wrl")
-        path_parts = path.replace("\\", "/").split("/")
-        for i, part in enumerate(path_parts):
-            if part in USER_3DMODEL_PATHS:
-                # Get the filename portion after the matched folder
-                filename = "/".join(path_parts[i + 1:])
-                for search_path in USER_3DMODEL_PATHS[part]:
-                    resolved = os.path.join(search_path, filename)
-                    if os.path.exists(resolved):
-                        return resolved
-                break
+    variable = re.search(r"\$\{([^}]+)\}", path)
+    if not variable:
+        return path if os.path.isabs(path) and os.path.exists(path) else None
 
-        return None
-
-    # Find and expand environment variables
-    pattern = r'\$\{([^}]+)\}'
-    match = re.search(pattern, path)
-
-    if not match:
-        # No variable, check if absolute path exists
-        if os.path.isabs(path) and os.path.exists(path):
-            return path
-        return None
-
-    var_name = match.group(1)
-    var_pattern = match.group(0)
-
-    # First try actual environment variable
-    env_value = os.environ.get(var_name)
-    if env_value:
-        resolved = path.replace(var_pattern, env_value)
-        if os.path.exists(resolved):
-            return resolved
-
-    # Try known paths for KiCad variables
-    if var_name in KICAD_ENV_VARS:
-        for base_path in KICAD_ENV_VARS[var_name]:
-            resolved = path.replace(var_pattern, base_path)
-            if os.path.exists(resolved):
-                return resolved
-
-    return None
+    name = variable.group(1)
+    folders = []
+    if os.environ.get(name):
+        folders.append(os.environ[name])
+    if name == "KIPRJMOD" and pcb_dir:
+        folders.append(pcb_dir)
+    library = re.fullmatch(r"KICAD(\d+)_3DMODEL_DIR|KISYS3DMOD", name)
+    if library:
+        folders += installed_model_dirs(library.group(1) or "")
+    return first_existing(path.replace(variable.group(0), folder) for folder in folders)
 
 
 def get_model_paths(component, pcb_dir: str = None) -> list[tuple[str, dict]]:
