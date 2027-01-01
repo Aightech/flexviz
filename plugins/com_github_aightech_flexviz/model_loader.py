@@ -14,19 +14,12 @@ import os
 import re
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import Optional
 
-if TYPE_CHECKING:
+try:
     from .mesh_types import Mesh
-
-
-def _get_mesh_class():
-    """Lazily import Mesh to avoid circular imports."""
-    try:
-        from .mesh import Mesh
-    except ImportError:
-        from mesh import Mesh
-    return Mesh
+except ImportError:
+    from mesh_types import Mesh
 
 
 # Track available loaders
@@ -87,6 +80,18 @@ except ImportError:
 _embedded_model_cache = {}
 
 
+def _unpacked_by_kicad(checksum: str, extension: str) -> Optional[str]:
+    """KiCad's own unpacked copy of an embedded file, which needs no zstd library."""
+    try:
+        try:
+            from .kicad_models import find_embedded
+        except ImportError:
+            from kicad_models import find_embedded
+    except ImportError:  # no numpy
+        return None
+    return find_embedded(checksum, extension)
+
+
 def extract_embedded_model(embed_url: str, pcb, pcb_dir: str = None) -> Optional[str]:
     """
     Extract an embedded model from a PCB file.
@@ -134,6 +139,7 @@ def extract_embedded_model(embed_url: str, pcb, pcb_dir: str = None) -> Optional
                     # Parse file entry
                     file_name = None
                     file_data = None
+                    checksum = ""
 
                     for item in file_entry.children:
                         if hasattr(item, 'name'):
@@ -141,8 +147,17 @@ def extract_embedded_model(embed_url: str, pcb, pcb_dir: str = None) -> Optional
                                 file_name = item.children[0]
                             elif item.name == 'data' and item.children:
                                 file_data = item.children[0]
+                            elif item.name == 'checksum' and item.children:
+                                checksum = str(item.children[0])
 
-                    if file_name == model_name and file_data:
+                    if file_name != model_name:
+                        continue
+                    unpacked = _unpacked_by_kicad(checksum, os.path.splitext(model_name)[1])
+                    if unpacked:
+                        _embedded_model_cache[cache_key] = unpacked
+                        return unpacked
+
+                    if file_data:
                         # KiCad embedded files are base64-encoded and often zstd-compressed
                         # Compressed data starts with '|' prefix
                         try:
@@ -292,7 +307,6 @@ def load_step_occ(path: str) -> Optional[LoadedModel]:
         mesh_algo.Perform()
 
         # Extract triangles
-        Mesh = _get_mesh_class()
         mesh = Mesh()
         vertex_map = {}
 
@@ -388,7 +402,6 @@ def load_model_trimesh(path: str) -> Optional[LoadedModel]:
             combined = scene
 
         # Convert to our Mesh format
-        Mesh = _get_mesh_class()
         mesh = Mesh()
         for v in combined.vertices:
             mesh.add_vertex((float(v[0]), float(v[1]), float(v[2])))
@@ -444,7 +457,6 @@ def parse_wrl_native(path: str) -> Optional[LoadedModel]:
         with open(path, 'r', encoding='utf-8', errors='ignore') as f:
             content = f.read()
 
-        Mesh = _get_mesh_class()
         mesh = Mesh()
 
         # Strategy: Find IndexedFaceSet blocks and parse coord/coordIndex within each
@@ -560,7 +572,6 @@ def _parse_wrl_legacy(content: str, wrl_scale: float, path: str = "unknown") -> 
 
     Uses position-based pairing as fallback.
     """
-    Mesh = _get_mesh_class()
     mesh = Mesh()
 
     # Find all point arrays and coordIndex arrays
@@ -784,7 +795,6 @@ def apply_model_transform(
     Returns:
         New transformed mesh
     """
-    Mesh = _get_mesh_class()
     result = Mesh()
 
     # Pre-compute rotation matrices

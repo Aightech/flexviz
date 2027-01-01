@@ -8,6 +8,7 @@ INSTALL_HELP = {
     "wx": ("wxPython", "sudo apt install python3-wxgtk4.0   (Debian, Ubuntu)\n"
                        "sudo dnf install python3-wxpython4  (Fedora)\n"
                        "sudo pacman -S python-wxpython      (Arch)"),
+    "numpy": ("numpy", "sudo apt install python3-numpy"),
     "OpenGL": ("PyOpenGL", "pip install PyOpenGL"),
     "kipy": ("kicad-python", "pip install kicad-python"),
 }

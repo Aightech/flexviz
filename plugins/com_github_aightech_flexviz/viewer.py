@@ -6,51 +6,43 @@ Requires PyOpenGL to be installed in KiCad's Python environment.
 """
 
 import os
-import math
 import threading
+import traceback
 
 import wx
 
 try:
-    from .gl_canvas import OPENGL_AVAILABLE, check_opengl_available
-except ImportError:
-    from gl_canvas import OPENGL_AVAILABLE, check_opengl_available
-
-try:
-    from .mesh import (
-        Mesh, compute_regions, build_board_layer, build_traces_layer, build_pads_layer,
-        build_components_layer, build_3d_models_layer, build_stiffeners_layer,
-        precompute_all_layers, retransform_all_layers,
-    )
-    from .bend_transform import create_fold_definitions
-    from .geometry import BoardGeometry, extract_geometry
-    from .markers import angles_after_refresh, detect_fold_markers
     from .config import FlexConfig
+    from .folding import Folding, split_board
+    from .geometry import extract_geometry
     from .kicad_parser import KiCadPCB
+    from .layers import (
+        build_board_layer, build_components_layer, build_pads_layer, build_stiffeners_layer, build_traces_layer,
+    )
+    from .markers import angles_after_refresh, detect_fold_markers
+    from .model_layer import ModelShapes, build_models_layer
     from .stiffener import extract_stiffeners
     from .swig_board import read_open_board
     from .validation import validate_design, get_fold_radius_status
+    from .viewer_export import ExportActions
+    from .viewer_panel import FoldSlider, ControlPanel
 except ImportError:
-    from mesh import (
-        Mesh, compute_regions, build_board_layer, build_traces_layer, build_pads_layer,
-        build_components_layer, build_3d_models_layer, build_stiffeners_layer,
-        precompute_all_layers, retransform_all_layers,
-    )
-    from bend_transform import create_fold_definitions
-    from geometry import BoardGeometry, extract_geometry
-    from markers import angles_after_refresh, detect_fold_markers
     from config import FlexConfig
+    from folding import Folding, split_board
+    from geometry import extract_geometry
     from kicad_parser import KiCadPCB
+    from layers import (
+        build_board_layer, build_components_layer, build_pads_layer, build_stiffeners_layer, build_traces_layer,
+    )
+    from markers import angles_after_refresh, detect_fold_markers
+    from model_layer import ModelShapes, build_models_layer
     from stiffener import extract_stiffeners
     from swig_board import read_open_board
     from validation import validate_design, get_fold_radius_status
-
-try:
-    from .viewer_panel import FoldSlider, ControlPanel
-    from .viewer_export import ExportActions
-except ImportError:
-    from viewer_panel import FoldSlider, ControlPanel
     from viewer_export import ExportActions
+    from viewer_panel import FoldSlider, ControlPanel
+
+CHECK_DELAY = 200  # ms without angle changes before the design is checked again
 
 
 class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
@@ -68,12 +60,16 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
 
         self.board_geometry = board_geometry
         self.fold_markers = fold_markers or []
-        self.folds = create_fold_definitions(self.fold_markers)
         self.fold_sliders = []
         self._board_angles = [m.angle_degrees for m in self.fold_markers]
 
-        # Precomputed mesh data for fast angle-only updates
-        self._precomputed = None
+        self.folding = None          # where the regions of the board are now
+        self._build_number = 0       # results of older builds are ignored
+        self._models_wanted = False  # the 3D models of this board are loaded, or being loaded
+        self._model_shapes = ModelShapes()
+        self._stiffeners = []
+        self._camera_is_set = False
+        self._check_timer = None
 
         # Config and PCB reference
         self.pcb = pcb
@@ -102,17 +98,6 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         if not self.available_layers:
             self.available_layers = ["User.1", "User.2", "User.3", "User.4"]
 
-        # Track which layers have valid built meshes (used to decide whether a
-        # checkbox toggle can do a fast visibility-flip or needs to rebuild
-        # that one layer). Topology-changing operations (update_mesh) clear
-        # this set; deliver() adds to it as builds finish.
-        self._layers_built = set()
-        # Cache of regions used by the most recent build, so focused
-        # single-layer rebuilds (e.g. toggling Show 3D Models) can reuse them.
-        self._cached_regions = None
-        self._cached_active_regions = None
-        self._cached_stiffeners = None
-
         self.init_ui()
         # Status bar for build progress feedback ("Loading 3D models 100/563", etc.)
         self.CreateStatusBar()
@@ -128,157 +113,97 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         wx.CallAfter(self.SetStatusText, text)
 
 
+    def visible_layers(self) -> dict:
+        """Which layers the user wants to see."""
+        show_models = self.cb_3d_models.GetValue()
+        return {
+            'board': True,
+            'traces': self.cb_traces.GetValue(),
+            'pads': self.cb_pads.GetValue(),
+            'components': self.cb_components.GetValue() and not show_models,
+            '3d_models': show_models,
+            'stiffeners': self.cb_stiffeners.GetValue(),
+        }
+
     def update_mesh(self):
-        """Regenerate all layer meshes with current fold angles.
+        """Build all layers again, for a new board or new settings.
 
-        All heavy work runs in a single background thread.  The thread
-        computes regions, then builds each layer and delivers it to the
-        canvas via wx.CallAfter so the GUI never blocks.
-
-        Also precomputes angle-independent data so that subsequent
-        on_fold_angle_changed calls can use the fast retransform path.
+        The work runs in a thread, and each layer is shown as soon as it is
+        ready. The 3D models follow at the end, and only when they are shown.
+        Changing an angle does not need any of this: see on_fold_angle_changed.
         """
         if self.board_geometry is None:
             return
+        for marker, slider in zip(self.fold_markers, self.fold_sliders):
+            marker.angle_degrees = slider.get_angle()
 
-        # Invalidate precomputed cache — full rebuild means topology may have changed
-        self._precomputed = None
+        self._stiffeners = stiffeners = self._update_stiffener_status()
+        board, markers = self.board_geometry, list(self.fold_markers)
+        strips = max(1, self.config.bend_subdivisions)
+        debug_regions = self.cb_debug_regions.GetValue()
+        self._models_wanted = False
 
-        # Update fold definitions and markers with current slider values
-        for i, slider in enumerate(self.fold_sliders):
-            angle_deg = slider.get_angle()
-            if i < len(self.folds):
-                self.folds[i].angle = math.radians(angle_deg)
-            if i < len(self.fold_markers):
-                self.fold_markers[i].angle_degrees = angle_deg
+        def build(show):
+            folding = Folding(split_board(board, markers))
+            show('board', build_board_layer(board, folding, strips, debug_regions), folding)
+            show('stiffeners', build_stiffeners_layer(board, folding, stiffeners, strips), folding)
+            show('components', build_components_layer(board, folding), folding)
+            show('pads', build_pads_layer(board, folding, strips), folding)
+            show('traces', build_traces_layer(board, folding, strips), folding)
 
-        # Extract stiffeners (updates UI label — must be on main thread)
-        stiffeners = self._update_stiffener_status()
-
-        # Snapshot all values the background thread needs
-        bend_enabled = self.cb_bend.GetValue() if hasattr(self, 'cb_bend') else True
-        pcb_dir = os.path.dirname(self.pcb_filepath) if self.pcb_filepath else None
-        num_subs = self.config.bend_subdivisions if hasattr(self, 'config') else 1
-        debug_reg = self.cb_debug_regions.GetValue() if hasattr(self, 'cb_debug_regions') else False
-        board = self.board_geometry
-        markers = list(self.fold_markers)
-        pcb = self.pcb
-
-        show_3d = self.cb_3d_models.GetValue() if hasattr(self, 'cb_3d_models') else False
-        show_comp = self.cb_components.GetValue() if hasattr(self, 'cb_components') else False
-        visibility = {
-            'board': True,
-            'traces': self.cb_traces.GetValue() if hasattr(self, 'cb_traces') else False,
-            'pads': self.cb_pads.GetValue() if hasattr(self, 'cb_pads') else False,
-            'components': show_comp and not show_3d,
-            '3d_models': show_3d,
-            'stiffeners': self.cb_stiffeners.GetValue() if hasattr(self, 'cb_stiffeners') else True,
-        }
-
-        # Bump generation counter so stale results are discarded
-        if not hasattr(self, '_mesh_generation'):
-            self._mesh_generation = 0
-        self._mesh_generation += 1
-        generation = self._mesh_generation
-
-        # A full rebuild invalidates "what's been built". Hide layers that
-        # should not be visible in this pass (cheap visibility-flip; the
-        # old mesh stays in place so it doesn't blink, and the new mesh
-        # will replace it as soon as the bg thread is done with it).
-        self._layers_built = set()
-        for layer_name, visible in visibility.items():
-            self.canvas.set_layer_visible(layer_name, visible)
-
-        viewer_self = self  # capture for background thread
-        progress = lambda text: viewer_self._set_status(text)
-
+        self._build_number += 1
         self._set_status("Building geometry…")
-
-        def deliver(layer_name, mesh):
-            """Post a layer to the canvas (called via wx.CallAfter)."""
-            if generation != viewer_self._mesh_generation:
-                return  # superseded by a newer rebuild
-            viewer_self.canvas.set_single_layer(layer_name, mesh, visibility.get(layer_name, False))
-            if mesh and getattr(mesh, 'vertices', None):
-                viewer_self._layers_built.add(layer_name)
-
-        def background_build():
-            """Build all layers sequentially in a background thread.
-
-            Hidden layers are skipped entirely — neither built nor delivered —
-            so the existing canvas content for them stays in place (no blink)
-            and on_display_option_changed can spawn a focused rebuild later
-            when the user actually wants them. self._layers_built tracks which
-            layers actually have current data.
-            """
-            try:
-                regions, active_regions = compute_regions(
-                    board, markers, num_subs, bend_enabled
-                )
-                # Cache regions for focused single-layer rebuilds.
-                viewer_self._cached_regions = regions
-                viewer_self._cached_active_regions = active_regions
-                viewer_self._cached_stiffeners = stiffeners
-
-                # Board first — it auto-centers the camera
-                mesh = build_board_layer(board, markers, 1.0, num_subs, debug_reg, bend_enabled)
-                wx.CallAfter(deliver, 'board', mesh)
-
-                # Order: cheap-and-on-by-default first so they paint quickly,
-                # then expensive opt-in layers. Each entry: (name, builder).
-                builders = [
-                    ('stiffeners', lambda p=None: build_stiffeners_layer(board, regions, stiffeners, bend_enabled)),
-                    ('components', lambda p=None: build_components_layer(board, active_regions)),
-                    ('pads', lambda p=None: build_pads_layer(board, active_regions)),
-                    ('traces', lambda p=None: build_traces_layer(board, active_regions, markers, num_subs)),
-                    ('3d_models', lambda p=progress: build_3d_models_layer(board, active_regions, pcb_dir, pcb, on_progress=p)),
-                ]
-                for name, fn in builders:
-                    if generation != viewer_self._mesh_generation:
-                        return  # new rebuild started, abandon this one
-                    if not visibility.get(name, False):
-                        # Layer is hidden — skip the build entirely. Leave any
-                        # existing canvas content for this layer alone (the
-                        # canvas visibility flag is already off). When the
-                        # user later turns this layer on, on_display_option_changed
-                        # decides whether to flip visibility or spawn a focused
-                        # rebuild based on _layers_built.
-                        continue
-                    progress(f"Building {name}…")
-                    try:
-                        layer_mesh = fn()
-                    except Exception as e:
-                        print(f"Warning: failed to build {name}: {e}")
-                        layer_mesh = Mesh()
-                    wx.CallAfter(deliver, name, layer_mesh)
-
-                # Precompute angle-independent data for fast retransform on
-                # subsequent slider changes.  Only cache if bending is enabled
-                # and this generation is still current.
-                if bend_enabled and generation == viewer_self._mesh_generation:
-                    try:
-                        precomputed = precompute_all_layers(
-                            board, markers, num_subs,
-                            subdivide_length=1.0,
-                            debug_regions=debug_reg,
-                        )
-                        # Store on main thread to avoid races
-                        def _cache_precomputed():
-                            if generation == viewer_self._mesh_generation:
-                                viewer_self._precomputed = precomputed
-                        wx.CallAfter(_cache_precomputed)
-                    except Exception as e:
-                        print(f"Warning: precompute failed (will use full rebuild): {e}")
-                if generation == viewer_self._mesh_generation:
-                    progress("Ready")
-            except Exception as e:
-                print(f"Warning: background mesh build failed: {e}")
-                progress(f"Build failed: {e}")
-
-        threading.Thread(target=background_build, daemon=True).start()
-
-        # Run validation (uses current state, doesn't need mesh results)
+        self._in_background(build, then=self._load_models_if_shown)
         self.run_validation(stiffeners)
+
+    def _in_background(self, build, then=None):
+        """Run build(show) in a thread. It calls show(name, layer, folding) for each layer.
+
+        Results are dropped when a newer build has started.
+        """
+        number = self._build_number
+
+        def on_main_thread(action, *args):
+            def run():
+                if self and number == self._build_number:  # the window may be closed by now
+                    action(*args)
+            wx.CallAfter(run)
+
+        def work():
+            try:
+                build(lambda *layer: on_main_thread(self._show_layer, *layer))
+            except Exception as e:
+                traceback.print_exc()
+                on_main_thread(self.SetStatusText, f"Build failed: {e}")
+                return
+            on_main_thread(then or self.SetStatusText, *([] if then else ["Ready"]))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_layer(self, name, layer, folding):
+        """Show a finished layer."""
+        folding.update(self.cb_bend.GetValue())  # the layer may have brought new groups
+        self.folding = folding
+        self.canvas.set_layer(name, layer, folding, self.visible_layers()[name])
+        if name == 'board' and not self._camera_is_set:
+            self.canvas.center_camera()
+            self._camera_is_set = True
+
+    def _load_models_if_shown(self):
+        """Load the 3D models, once per board, when the user wants to see them."""
+        if self._models_wanted:
+            return
+        if not self.cb_3d_models.GetValue():
+            self.SetStatusText("Ready")
+            return
+        self._models_wanted = True
+        board, folding, pcb, path = self.board_geometry, self.folding, self.pcb, self.pcb_filepath
+
+        def build(show):
+            layer = build_models_layer(board, folding, os.path.dirname(path) if path else None, pcb, path,
+                                       on_progress=self._set_status, shapes=self._model_shapes)
+            show('3d_models', layer, folding)
+        self._in_background(build)
 
     def _update_stiffener_status(self):
         """Return the board's stiffeners and describe them in the settings panel.
@@ -311,111 +236,21 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         return stiffeners
 
     def on_fold_angle_changed(self, fold_index: int, angle: float):
-        """Handle fold angle slider change.
-
-        Uses the fast retransform path when precomputed data is available,
-        skipping the expensive region splitting and triangulation.
-        """
-        if fold_index < len(self.folds):
-            self.folds[fold_index].angle = math.radians(angle)
-        # Also update the fold marker (used by mesh generation)
+        """Fold the board to a new angle. This is fast enough to follow the control."""
         if fold_index < len(self.fold_markers):
             self.fold_markers[fold_index].angle_degrees = angle
-
-        if self._precomputed is not None:
-            self._retransform_mesh()
+        if self.folding is not None:
+            self.folding.update(self.cb_bend.GetValue())
+            self.canvas.fold()
+        # The checks take longer than the folding, so they wait for a pause
+        if self._check_timer is None:
+            self._check_timer = wx.CallLater(CHECK_DELAY, self._check_after_angle_change)
         else:
-            self.update_mesh()
+            self._check_timer.Start(CHECK_DELAY)
 
-    def _retransform_mesh(self):
-        """Fast path: only retransform vertices using cached precomputed data.
-
-        Skips region splitting, subdivision, and triangulation — only performs
-        2D→3D vertex transformation with current fold angles.
-        """
-        if self.board_geometry is None or self._precomputed is None:
-            self.update_mesh()
-            return
-
-        # Update fold definitions and markers with current slider values
-        for i, slider in enumerate(self.fold_sliders):
-            angle_deg = slider.get_angle()
-            if i < len(self.folds):
-                self.folds[i].angle = math.radians(angle_deg)
-            if i < len(self.fold_markers):
-                self.fold_markers[i].angle_degrees = angle_deg
-
-        # Extract stiffeners
-        stiffeners = self._update_stiffener_status()
-
-        # Snapshot values for the background thread
-        bend_enabled = self.cb_bend.GetValue() if hasattr(self, 'cb_bend') else True
-        pcb_dir = os.path.dirname(self.pcb_filepath) if self.pcb_filepath else None
-        num_subs = self.config.bend_subdivisions if hasattr(self, 'config') else 1
-        board = self.board_geometry
-        markers = list(self.fold_markers)
-        pcb = self.pcb
-        precomputed = self._precomputed
-
-        show_3d = self.cb_3d_models.GetValue() if hasattr(self, 'cb_3d_models') else False
-        show_comp = self.cb_components.GetValue() if hasattr(self, 'cb_components') else False
-        visibility = {
-            'board': True,
-            'traces': self.cb_traces.GetValue() if hasattr(self, 'cb_traces') else False,
-            'pads': self.cb_pads.GetValue() if hasattr(self, 'cb_pads') else False,
-            'components': show_comp and not show_3d,
-            '3d_models': show_3d,
-            'stiffeners': self.cb_stiffeners.GetValue() if hasattr(self, 'cb_stiffeners') else True,
-        }
-
-        # If bend is disabled, fall back to full rebuild
-        if not bend_enabled:
-            self.update_mesh()
-            return
-
-        # Bump generation counter
-        if not hasattr(self, '_mesh_generation'):
-            self._mesh_generation = 0
-        self._mesh_generation += 1
-        generation = self._mesh_generation
-
-        # Hidden layers keep their old shape, so they must be rebuilt when shown
-        self._layers_built = {name for name, visible in visibility.items() if visible}
-
-        viewer_self = self
-
-        def background_retransform():
-            try:
-                meshes = retransform_all_layers(
-                    precomputed, board, markers,
-                    num_bend_subdivisions=num_subs,
-                    apply_bend=bend_enabled,
-                    stiffeners=stiffeners,
-                    pcb_dir=pcb_dir,
-                    pcb=pcb,
-                    visibility=visibility,
-                )
-
-                for name, mesh in meshes.items():
-                    if generation != viewer_self._mesh_generation:
-                        return  # superseded by newer rebuild
-                    def _deliver(n=name, m=mesh):
-                        if generation != viewer_self._mesh_generation:
-                            return
-                        viewer_self.canvas.set_single_layer(
-                            n, m, visibility.get(n, False)
-                        )
-                    wx.CallAfter(_deliver)
-                if generation == viewer_self._mesh_generation:
-                    viewer_self._set_status("Ready")
-            except Exception as e:
-                print(f"Warning: retransform failed, falling back to full rebuild: {e}")
-                wx.CallAfter(viewer_self.update_mesh)
-
-        threading.Thread(target=background_retransform, daemon=True).start()
-
-        # Run validation
-        self.run_validation(stiffeners)
+    def _check_after_angle_change(self):
+        if self:
+            self.run_validation(self._stiffeners)
 
     def run_validation(self, stiffeners: list = None):
         """Run validation checks and update UI."""
@@ -492,104 +327,12 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         self.canvas.set_wireframe(self.cb_wireframe.GetValue())
 
     def on_display_option_changed(self, event):
-        """Toggle layer visibility.
-
-        For each requested-visible layer:
-        - If already built: flip visibility (cheap, instant, no blink).
-        - If not yet built: spawn a focused rebuild of just that layer
-          (so the rest of the scene stays on screen).
-        Hidden layers: flip visibility to False; their content stays cached
-        so re-enabling them later is instant.
-        """
-        if not self.canvas._layers:
-            # First-ever build — full rebuild needed to bootstrap the scene.
-            self.update_mesh()
-            return
-
-        show_3d = self.cb_3d_models.GetValue() if hasattr(self, 'cb_3d_models') else False
-        show_comp = self.cb_components.GetValue() if hasattr(self, 'cb_components') else False
-        new_vis = {
-            'traces': self.cb_traces.GetValue() if hasattr(self, 'cb_traces') else False,
-            'pads': self.cb_pads.GetValue() if hasattr(self, 'cb_pads') else False,
-            'components': show_comp and not show_3d,
-            '3d_models': show_3d,
-            'stiffeners': self.cb_stiffeners.GetValue() if hasattr(self, 'cb_stiffeners') else True,
-        }
-
-        for name, want_visible in new_vis.items():
-            if want_visible and name not in self._layers_built:
-                # Layer was skipped on the last build. Build only this one,
-                # leaving the rest of the canvas alone.
-                self._rebuild_layer(name)
-                # Continue: other layers can still flip visibility immediately.
-            self.canvas.set_layer_visible(name, want_visible)
-
-        # Update stiffener status label
+        """Show and hide layers. Only the 3D models may have to be loaded first."""
+        for name, visible in self.visible_layers().items():
+            self.canvas.set_layer_visible(name, visible)
         self._update_stiffener_status()
-
-    def _rebuild_layer(self, name: str) -> None:
-        """Build a single named layer in a background thread and deliver it.
-
-        Reuses cached regions/active_regions/stiffeners from the last full
-        build so we don't redo the (slow) region decomposition. Marks the
-        layer as built when delivery succeeds. Status bar updates throughout.
-        """
-        if self._cached_regions is None or self._cached_active_regions is None:
-            # No region cache yet — fall back to a full rebuild.
-            self.update_mesh()
-            return
-
-        board = self.board_geometry
-        markers = list(self.fold_markers)
-        bend_enabled = self.cb_bend.GetValue() if hasattr(self, 'cb_bend') else True
-        num_subs = self.config.bend_subdivisions if hasattr(self, 'config') else 1
-        pcb_dir = os.path.dirname(self.pcb_filepath) if self.pcb_filepath else None
-        pcb = self.pcb
-        regions = self._cached_regions
-        active_regions = self._cached_active_regions
-        stiffeners = self._cached_stiffeners
-
-        viewer_self = self
-        progress = lambda text: viewer_self._set_status(text)
-        # Capture a per-rebuild generation token so a fresh full update_mesh
-        # supersedes this work cleanly.
-        if not hasattr(self, '_mesh_generation'):
-            self._mesh_generation = 0
-        my_gen = self._mesh_generation
-
-        builders = {
-            'stiffeners': lambda: build_stiffeners_layer(board, regions, stiffeners, bend_enabled),
-            'components': lambda: build_components_layer(board, active_regions),
-            'pads': lambda: build_pads_layer(board, active_regions),
-            'traces': lambda: build_traces_layer(board, active_regions, markers, num_subs),
-            '3d_models': lambda: build_3d_models_layer(
-                board, active_regions, pcb_dir, pcb, on_progress=progress
-            ),
-        }
-        if name not in builders:
-            return
-
-        def worker():
-            try:
-                progress(f"Building {name}…")
-                layer_mesh = builders[name]()
-
-                def _deliver():
-                    if my_gen != viewer_self._mesh_generation:
-                        return  # superseded by a full rebuild
-                    viewer_self.canvas.set_single_layer(
-                        name, layer_mesh,
-                        visible=True,
-                    )
-                    if layer_mesh and getattr(layer_mesh, 'vertices', None):
-                        viewer_self._layers_built.add(name)
-                    progress("Ready")
-                wx.CallAfter(_deliver)
-            except Exception as e:
-                print(f"Warning: focused rebuild of {name} failed: {e}")
-                progress(f"Build failed: {e}")
-
-        threading.Thread(target=worker, daemon=True).start()
+        if self.canvas.has_layer('traces'):  # otherwise the first build is still running
+            self._load_models_if_shown()
 
     def on_settings_changed(self, event):
         """Handle PCB settings change."""
@@ -653,7 +396,6 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         for marker, angle in zip(markers, angles or []):
             marker.angle_degrees = angle
         self.fold_markers = markers
-        self.folds = create_fold_definitions(markers)
 
         self.fold_sizer.Clear(delete_windows=True)
         self.fold_sliders = []
@@ -745,77 +487,4 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         """Reset camera to default view."""
         self.canvas.camera_rot_x = 30.0
         self.canvas.camera_rot_z = 45.0
-        # Use board layer for centering, or fall back to visible mesh
-        board_layer = self.canvas._layers.get('board')
-        if board_layer and board_layer['mesh'] and board_layer['mesh'].vertices:
-            self.canvas._auto_center_camera(board_layer['mesh'].vertices)
-        elif self.canvas.mesh and self.canvas.mesh.vertices:
-            self.canvas._auto_center_camera(self.canvas.mesh.vertices)
-        self.canvas.Refresh()
-
-
-def show_viewer(
-    board_geometry: BoardGeometry,
-    fold_markers: list = None,
-    standalone: bool = False,
-    config: FlexConfig = None,
-    pcb: KiCadPCB = None,
-    pcb_filepath: str = None
-):
-    """
-    Show the flex viewer window.
-
-    Args:
-        board_geometry: Board geometry to display
-        fold_markers: List of fold markers
-        standalone: If True, create wx.App (for standalone testing)
-        config: Flex configuration (optional, uses defaults if not provided)
-        pcb: Parsed KiCad PCB for layer queries (optional)
-        pcb_filepath: Path to PCB file for saving settings (optional)
-    """
-    if standalone:
-        app = wx.App()
-        frame = FlexViewerFrame(
-            None, board_geometry, fold_markers,
-            config=config, pcb=pcb, pcb_filepath=pcb_filepath
-        )
-        frame.Show()
-        app.MainLoop()
-    else:
-        frame = FlexViewerFrame(
-            None, board_geometry, fold_markers,
-            config=config, pcb=pcb, pcb_filepath=pcb_filepath
-        )
-        frame.Show()
-
-
-# Standalone test
-if __name__ == "__main__":
-    from kicad_parser import KiCadPCB
-    from markers import detect_fold_markers
-    from geometry import extract_geometry
-    from config import FlexConfig
-
-    # Test with sample file
-    import os
-    test_file = os.path.join(os.path.dirname(__file__), "tests/test_data/with_fold.kicad_pcb")
-
-    if os.path.exists(test_file):
-        pcb = KiCadPCB.load(test_file)
-        geom = extract_geometry(pcb)
-
-        # Load or create config
-        config = FlexConfig.load_for_pcb(test_file)
-
-        # Detect markers on configured layer
-        markers = detect_fold_markers(pcb, layer=config.marker_layer)
-
-        print(f"Loaded: {test_file}")
-        print(f"  Outline: {len(geom.outline)} vertices")
-        print(f"  Folds: {len(markers)}")
-        print(f"  User layers: {pcb.get_user_layers()}")
-        print(f"  Config: flex={config.flex_thickness}mm, stiffener={config.stiffener_thickness}mm")
-
-        show_viewer(geom, markers, standalone=True, config=config, pcb=pcb, pcb_filepath=test_file)
-    else:
-        print(f"Test file not found: {test_file}")
+        self.canvas.center_camera()

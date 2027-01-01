@@ -27,9 +27,15 @@ def reload_plugin_modules():
         'markers',
         'bend_transform',
         'planar_subdivision',
-        'mesh',
         'config',
         'stiffener',
+        'folding',
+        'flat_mesh',
+        'layers',
+        'kicad_models',
+        'model_layer',
+        'gl_layers',
+        'gl_canvas',
         'viewer',
     ]
 
@@ -104,10 +110,9 @@ class OpenViewerAction(pcbnew.ActionPlugin):
             # Hot-reload modules for development
             reload_plugin_modules()
 
-            # Check for OpenGL before importing viewer
-            from .viewer import OPENGL_AVAILABLE, check_opengl_available
-            if not OPENGL_AVAILABLE:
-                check_opengl_available()
+            # Check this before importing the viewer, which cannot load without them
+            from .gl_canvas import check_packages
+            if not check_packages():
                 return
 
             from .swig_board import read_open_board

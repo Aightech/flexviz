@@ -160,7 +160,7 @@ class ControlPanel:
         display_sizer.Add(self.cb_stiffeners, 0, wx.ALL, 3)
 
         self.cb_3d_models = wx.CheckBox(control_panel, label="Show 3D Models")
-        self.cb_3d_models.SetToolTip("Load and display 3D models from component footprints (slower)")
+        self.cb_3d_models.SetToolTip("Load and display the 3D models of the components")
         self.cb_3d_models.SetValue(False)
         self.cb_3d_models.Bind(wx.EVT_CHECKBOX, self.on_display_option_changed)
         display_sizer.Add(self.cb_3d_models, 0, wx.ALL, 3)

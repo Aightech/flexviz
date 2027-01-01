@@ -282,30 +282,3 @@ class TestRefineOutlineForFolds:
         refined = refine_outline_for_folds(outline, [marker])
 
         assert refined.segments is outline.segments
-
-
-# ============================================================================
-# Integration-level test
-# ============================================================================
-
-class TestFilletBendingIntegration:
-    """Verify that the refinement integrates with the mesh pipeline."""
-
-    def test_precompute_board_mesh_with_rounded_outline(self):
-        """precompute_board_mesh accepts a refined (more-vertices) outline."""
-        from board_mesh import precompute_board_mesh
-
-        outline = _make_rounded_rect_outline(0, 0, 60, 30, 3)
-        marker = _make_fold_marker(center=(3, 15), axis=(0, 1), zone_width=4)
-
-        # Should not raise — refinement happens inside precompute_board_mesh
-        precomputed = precompute_board_mesh(
-            outline,
-            thickness=1.6,
-            markers=[marker],
-            subdivide_length=1.0,
-            num_bend_subdivisions=2,
-        )
-
-        # Basic sanity: at least one region was produced
-        assert len(precomputed.region_data) >= 1

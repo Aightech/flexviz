@@ -7,7 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The view follows the angle control at once, also on large boards with 3D models. A board with 38 folds took 11 seconds for each change
+- Boards open faster, and 3D models load in about a second instead of 15
+- 3D models come from KiCad's own cache, in KiCad's colours. STEP models no longer need extra packages. Models that KiCad has not converted yet are converted with `kicad-cli`
+- All 3D models of a component are shown, not only the first
+- Components on a bend stay rigid instead of bending with the board
+- The camera stays where it is when the board is refreshed
+- The viewer needs numpy next to PyOpenGL
+
 ### Fixed
+- A fold at exactly 0 degrees made everything beyond it disappear, in the viewer and in STEP files
+- 3D models with an offset or a rotation were drawn mirrored or in the wrong place
 - The OCP exporter works with `build123d` 0.13 and later
 
 ## [1.3.0] - 2027-01-01

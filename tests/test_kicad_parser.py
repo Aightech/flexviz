@@ -409,3 +409,20 @@ class TestParserEdgeCases:
         # Should have gr_line entries (board outline and/or fold markers)
         gr_lines = list(pcb.root.find_all("gr_line"))
         assert len(gr_lines) > 0, "Expected gr_line entries in h_shape PCB"
+
+
+@pytest.mark.parametrize("name", ["h_shape", "neubondV4_simple", "rectangle", "with_fold"])
+def test_fast_parser_gives_the_same_tree(name, test_data_dir):
+    text = (test_data_dir / f"{name}.kicad_pcb").read_text(encoding="utf-8")
+    assert parse_kicad_pcb(text) == parse_sexpr(SExprTokenizer(text))
+
+
+@pytest.mark.parametrize("text", ['(a "(b)" c)', r'(a "say \"hi\"" "back\\slash" "")', '((a b) c)', '(a"b"(c))', '(a "é" b)'])
+def test_fast_parser_handles_quotes_and_nesting(text):
+    assert parse_kicad_pcb(text) == parse_sexpr(SExprTokenizer(text))
+
+
+@pytest.mark.parametrize("text", ["", "(", "(a", "(a (b)", ")", "a b", "()"])
+def test_broken_file_is_an_error(text):
+    with pytest.raises(ValueError):
+        parse_kicad_pcb(text)

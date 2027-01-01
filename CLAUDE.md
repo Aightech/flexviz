@@ -74,11 +74,15 @@ Code must run on Python 3.9 (KiCad on macOS): no `X | None` in annotations. Modu
 
 3. **markers.py**: Detects fold markers from a configurable User layer (default: User.1). Uses dimension-first detection: starts from each dimension's start point and finds the containing parallel line pair. This avoids mismatch when markers are close together. Fold axis direction is normalized for consistency (horizontal folds: +X, vertical folds: +Y) to ensure parallel folds have consistent perpendicular directions.
 
-4. **bend_transform.py**: Transforms 2D flat geometry into 3D bent geometry using recipe-based fold application. Each region has a fold_recipe specifying which folds affect it and how (IN_ZONE or AFTER).
+4. **bend_transform.py**: Transforms single 2D points into 3D with the region's fold_recipe, which says which folds affect it and how (IN_ZONE or AFTER). STEP export uses this. It must work without numpy.
 
-5. **mesh.py**: Builds each display layer. `board_mesh.py` and `trace_mesh.py` split their work into an angle-independent part and a fast transform, so changing an angle does not triangulate again. `component_mesh.py` (pads, component boxes, 3D models) and `stiffener_mesh.py` make the other layers. `polygon_ops.py` and `triangulation.py` hold the 2D geometry.
+5. **folding.py**: The same maths for the viewer, for whole regions at once. Regions with the same recipe form a group with one 4x4 matrix, and a group in a bend also has a curvature. `Folding.update()` recomputes only those when an angle changes. `docs/DISPLAY_SPEED.md` explains why.
 
-6. **viewer.py**: viewer window (`FlexViewerFrame`). `viewer_panel.py` builds its controls, `viewer_export.py` holds the export buttons and `gl_canvas.py` does the OpenGL drawing. Uses `wx.glcanvas` for rendering - no external 3D libraries needed since these are bundled with KiCad.
+   `layers.py` builds the board, traces, pads, component boxes and stiffeners as `FlatMesh` objects (`flat_mesh.py`), whose corners are stored unfolded, in the coordinates of their group. Never put folded positions in a layer: they would have to be built again for each angle.
+
+   `model_layer.py` places the 3D models, each shape stored once. `kicad_models.py` reads KiCad's model cache and has `kicad-cli` fill it, and `model_loader.py` is the fallback. `polygon_ops.py` and `triangulation.py` hold the 2D geometry.
+
+6. **viewer.py**: viewer window (`FlexViewerFrame`). It builds the layers in a thread and shows each one when it is ready. `viewer_panel.py` builds its controls and `viewer_export.py` holds the export buttons. `gl_canvas.py` holds the camera and the layers, and `gl_layers.py` draws them with OpenGL 1.5. The viewer needs PyOpenGL and numpy.
 
 7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it.
 

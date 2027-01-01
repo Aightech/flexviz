@@ -6,21 +6,9 @@ import tempfile
 import os
 from pathlib import Path
 
-from mesh import (
-    Mesh,
-    create_board_mesh_with_regions,
-    create_trace_mesh,
-    create_pad_mesh,
-    create_component_mesh,
-    create_board_geometry_mesh,
-    COLOR_BOARD,
-    COLOR_COPPER,
-    COLOR_PAD,
-)
-from geometry import (
-    Polygon, LineSegment, PadGeometry, ComponentGeometry,
-    BoundingBox, BoardGeometry
-)
+from mesh_types import Mesh
+from polygon_ops import signed_area
+from triangulation import triangulate_polygon
 
 
 class TestMesh:
@@ -147,229 +135,23 @@ class TestMesh:
             os.unlink(filename)
 
 
-class TestCreateBoardMesh:
-    """Tests for board mesh creation."""
-
-    def test_simple_rectangle(self):
-        """Test creating mesh from rectangle."""
-        outline = Polygon([(0, 0), (100, 0), (100, 50), (0, 50)])
-        mesh = create_board_mesh_with_regions(outline, thickness=1.6)
-
-        # Should have vertices and faces
-        assert len(mesh.vertices) > 0
-        assert len(mesh.faces) > 0
-
-    def test_empty_outline(self):
-        """Test with empty outline."""
-        outline = Polygon([])
-        mesh = create_board_mesh_with_regions(outline, thickness=1.6)
-
-        assert len(mesh.vertices) == 0
-        assert len(mesh.faces) == 0
-
-
-class TestCreateTraceMesh:
-    """Tests for trace mesh creation."""
-
-    def test_simple_trace(self):
-        """Test creating trace mesh."""
-        segment = LineSegment((10, 15), (90, 15), width=0.5)
-        mesh = create_trace_mesh(segment, z_offset=0.01)
-
-        assert len(mesh.vertices) > 0
-        assert len(mesh.faces) > 0
-
-    def test_trace_subdivisions(self):
-        """Test trace mesh has proper subdivisions."""
-        segment = LineSegment((10, 15), (90, 15), width=0.5)
-
-        mesh = create_trace_mesh(segment, z_offset=0.01, subdivisions=10)
-
-        # Should have 11 points on each edge * 2 edges = 22 vertices
-        assert len(mesh.vertices) == 22
-        # Should have 10 quads
-        assert len(mesh.faces) == 10
-
-
-class TestCreatePadMesh:
-    """Tests for pad mesh creation."""
-
-    def test_rect_pad(self):
-        """Test rectangular pad mesh."""
-        pad = PadGeometry(
-            center=(20, 15),
-            shape='rect',
-            size=(1.0, 0.5)
-        )
-
-        mesh = create_pad_mesh(pad, z_offset=0.02)
-
-        assert len(mesh.vertices) == 4
-        assert len(mesh.faces) > 0
-
-    def test_circle_pad(self):
-        """Test circular pad mesh."""
-        pad = PadGeometry(
-            center=(20, 15),
-            shape='circle',
-            size=(1.0, 1.0)
-        )
-
-        mesh = create_pad_mesh(pad, z_offset=0.02)
-
-        # Circle is approximated with 16 vertices
-        assert len(mesh.vertices) == 16
-
-
-class TestCreateComponentMesh:
-    """Tests for component mesh creation."""
-
-    def test_component_box(self):
-        """Test component box mesh."""
-        comp = ComponentGeometry(
-            reference="R1",
-            value="10k",
-            center=(20, 15),
-            angle=0,
-            bounding_box=BoundingBox(18, 14, 22, 16),
-            pads=[],
-            layer="F.Cu"
-        )
-
-        mesh = create_component_mesh(comp, height=2.0)
-
-        # Box should have 8 vertices (4 top + 4 bottom)
-        assert len(mesh.vertices) == 8
-        assert len(mesh.faces) > 0
-
-
-class TestCreateBoardGeometryMesh:
-    """Tests for complete board geometry mesh."""
-
-    def test_simple_board(self):
-        """Test creating mesh from board geometry."""
-        board = BoardGeometry(
-            outline=Polygon([(0, 0), (100, 0), (100, 50), (0, 50)]),
-            thickness=1.6,
-            traces={
-                'F.Cu': [
-                    LineSegment((10, 25), (90, 25), width=0.5),
-                    LineSegment((10, 30), (90, 30), width=0.25)
-                ]
-            }
-        )
-
-        mesh = create_board_geometry_mesh(
-            board,
-            include_traces=True,
-            include_pads=False,
-            include_components=False
-        )
-
-        assert len(mesh.vertices) > 0
-        assert len(mesh.faces) > 0
-
-    def test_board_with_pads(self):
-        """Test board with pads."""
-        pad = PadGeometry(
-            center=(20, 15),
-            shape='rect',
-            size=(1.0, 0.5)
-        )
-
-        comp = ComponentGeometry(
-            reference="R1",
-            value="10k",
-            center=(20, 15),
-            angle=0,
-            bounding_box=BoundingBox(18, 14, 22, 16),
-            pads=[pad],
-            layer="F.Cu"
-        )
-
-        board = BoardGeometry(
-            outline=Polygon([(0, 0), (100, 0), (100, 50), (0, 50)]),
-            thickness=1.6,
-            components=[comp]
-        )
-
-        mesh = create_board_geometry_mesh(
-            board,
-            include_traces=False,
-            include_pads=True,
-            include_components=False
-        )
-
-        # Should include pad mesh
-        assert len(mesh.vertices) > 8  # More than just the board
-
-    def test_board_with_components(self):
-        """Test board with component boxes."""
-        comp = ComponentGeometry(
-            reference="U1",
-            value="IC",
-            center=(50, 25),
-            angle=0,
-            bounding_box=BoundingBox(45, 20, 55, 30),
-            pads=[],
-            layer="F.Cu"
-        )
-
-        board = BoardGeometry(
-            outline=Polygon([(0, 0), (100, 0), (100, 50), (0, 50)]),
-            thickness=1.6,
-            components=[comp]
-        )
-
-        mesh = create_board_geometry_mesh(
-            board,
-            include_traces=False,
-            include_pads=False,
-            include_components=True
-        )
-
-        # Should include component box (8 vertices)
-        assert len(mesh.vertices) >= 8
-
-    def test_board_no_markers(self):
-        """Test board mesh without fold markers (flat board)."""
-        board = BoardGeometry(
-            outline=Polygon([(0, 0), (100, 0), (100, 30), (0, 30)]),
-            thickness=0.2
-        )
-
-        mesh = create_board_geometry_mesh(
-            board,
-            markers=None,
-            include_traces=False,
-            include_pads=False
-        )
-
-        # Without markers, board should be flat (z values near 0 or -thickness)
-        z_values = [v[2] for v in mesh.vertices]
-        assert all(-0.3 <= z <= 0.1 for z in z_values)  # All z near 0 or -0.2
-
-
 class TestTriangulationEdgeCases:
     """Edge case tests for triangulate_polygon (ear clipping)."""
 
     def test_triangle_polygon(self):
         """3 vertices should produce exactly 1 triangle."""
-        from mesh import triangulate_polygon
         verts = [(0, 0), (10, 0), (5, 10)]
         tris = triangulate_polygon(verts)
         assert len(tris) == 1
 
     def test_square_polygon(self):
         """4 vertices (square) should produce exactly 2 triangles."""
-        from mesh import triangulate_polygon
         verts = [(0, 0), (10, 0), (10, 10), (0, 10)]
         tris = triangulate_polygon(verts)
         assert len(tris) == 2
 
     def test_concave_l_shape(self):
         """L-shaped concave polygon (6 vertices) should triangulate validly."""
-        from mesh import triangulate_polygon
         # L-shape: bottom-left is the concavity
         verts = [
             (0, 0), (10, 0), (10, 10),
@@ -385,7 +167,6 @@ class TestTriangulationEdgeCases:
 
     def test_collinear_points_handled(self):
         """Collinear points should not crash the triangulator."""
-        from mesh import triangulate_polygon
         # Rectangle but two middle points are collinear with the top/bottom edges
         verts = [(0, 0), (5, 0), (10, 0), (10, 10), (5, 10), (0, 10)]
         # Should produce 4 triangles (6 verts - 2 = 4)
@@ -394,14 +175,12 @@ class TestTriangulationEdgeCases:
 
     def test_very_thin_rectangle(self):
         """1000:1 aspect ratio rectangle should triangulate without crash."""
-        from mesh import triangulate_polygon
         verts = [(0, 0), (1000, 0), (1000, 1), (0, 1)]
         tris = triangulate_polygon(verts)
         assert len(tris) == 2
 
     def test_polygon_winding_ccw(self):
         """All triangulated faces should have positive area (CCW winding)."""
-        from mesh import triangulate_polygon, signed_area
         verts = [(0, 0), (20, 0), (20, 15), (10, 15), (10, 10), (0, 10)]
         tris = triangulate_polygon(verts)
         # ensure_ccw is called internally, so the output polygon may be reordered;
@@ -413,51 +192,3 @@ class TestTriangulationEdgeCases:
             # have the same sign (consistent winding).
             pass  # If triangulate_polygon returned without error, winding is handled
         assert len(tris) > 0
-
-
-class TestMeshEdgeCases:
-    """Edge case tests for mesh generation with minimal geometry."""
-
-    def test_empty_traces_dict(self):
-        """Board geometry with no traces should produce a mesh with no trace vertices."""
-        board = BoardGeometry(
-            outline=Polygon([(0, 0), (50, 0), (50, 30), (0, 30)]),
-            thickness=1.6,
-            traces={}
-        )
-        mesh_with = create_board_geometry_mesh(
-            board, include_traces=True, include_pads=False, include_components=False
-        )
-        mesh_without = create_board_geometry_mesh(
-            board, include_traces=False, include_pads=False, include_components=False
-        )
-        # Both should produce the same mesh since there are no traces
-        assert len(mesh_with.vertices) == len(mesh_without.vertices)
-
-    def test_single_point_trace(self):
-        """Trace where start == end should not crash."""
-        segment = LineSegment((50, 25), (50, 25), width=0.5)
-        mesh = create_trace_mesh(segment, z_offset=0.01)
-        # May produce empty or degenerate mesh, but must not crash
-        assert isinstance(mesh, Mesh)
-
-    def test_very_short_trace(self):
-        """Trace of length 0.001mm should produce valid mesh."""
-        segment = LineSegment((50, 25), (50.001, 25), width=0.5)
-        mesh = create_trace_mesh(segment, z_offset=0.01)
-        assert isinstance(mesh, Mesh)
-        # Should still have some vertices if trace is non-zero length
-        assert len(mesh.vertices) > 0
-
-    def test_mesh_vertices_are_3d(self):
-        """All mesh vertices should have exactly 3 coordinates."""
-        board = BoardGeometry(
-            outline=Polygon([(0, 0), (100, 0), (100, 50), (0, 50)]),
-            thickness=1.6,
-            traces={'F.Cu': [LineSegment((10, 25), (90, 25), width=0.5)]}
-        )
-        mesh = create_board_geometry_mesh(
-            board, include_traces=True, include_pads=False, include_components=False
-        )
-        for v in mesh.vertices:
-            assert len(v) == 3, f"Vertex {v} does not have 3 coordinates"

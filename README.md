@@ -25,7 +25,7 @@ See your flex PCB folded in 3D, straight from the KiCad PCB Editor. KiCad's own 
 
 In KiCad, open **Plugin and Content Manager**, click **Install from File...**, select the ZIP, and restart KiCad.
 
-On KiCad 7 to 10 you also need to install PyOpenGL once. The [installation guide](docs/INSTALLATION.md) has the command for each system.
+On KiCad 7 to 10 you also need to install PyOpenGL and numpy once. The [installation guide](docs/INSTALLATION.md) has the command for each system.
 
 ## Use
 
