@@ -93,6 +93,12 @@ def picture(frame):
     return np.frombuffer(data, np.uint8).reshape(height, width, 3).astype(int)
 
 
+def assert_same_picture(one, other):
+    """Drivers may round colours differently from one picture to the next, mostly at the edges."""
+    different = (abs(one - other).max(axis=2) > 8).mean()
+    assert different < 0.002, f"{different:.2%} of the pixels differ"
+
+
 class FakeKiCad:
     """Stands in for a running KiCad: hands out whatever board text it is given."""
 
@@ -242,9 +248,10 @@ def test_going_back_to_an_angle_gives_the_same_picture(h_shape_viewer):
     angle = frame.fold_markers[0].angle_degrees
     before = picture(frame)
     frame.on_fold_angle_changed(0, 10)
-    picture(frame)
+    with pytest.raises(AssertionError):
+        assert_same_picture(picture(frame), before)
     frame.on_fold_angle_changed(0, angle)
-    assert (picture(frame) == before).all()
+    assert_same_picture(picture(frame), before)
 
 
 def test_the_camera_stays_where_the_user_put_it(app, h_shape_viewer):
@@ -266,9 +273,7 @@ def test_same_picture_without_graphics_card_buffers(app, h_shape_viewer):
     settle(app, frame)
     frame.canvas._prepare_layers()
     assert frame.canvas._layers["board"]["drawn"].data.buffer is None
-    # Some drivers round differently on the two paths, which shows at the edges
-    different = (abs(picture(frame) - with_buffers).max(axis=2) > 8).mean()
-    assert different < 0.002, f"{different:.2%} of the pixels differ"
+    assert_same_picture(picture(frame), with_buffers)
 
 
 def test_wireframe_changes_the_picture(h_shape_viewer):
