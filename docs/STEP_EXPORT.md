@@ -2,16 +2,20 @@
 
 In the viewer, click **Export** and choose **STEP**. This works in every KiCad version without installing anything. The file contains the folded board as solid geometry, with true planes and cylinders rather than triangles.
 
-Copper, pads and the simple component boxes are not exported. You can choose to include the 3D models of the components.
+Copper, pads and the simple component boxes are not exported. The 3D models of the components are, unless you untick them. Models that only exist as WRL are left out by default, because they become a mass of triangles. When a WRL model has a STEP file with the same name beside it, the STEP file is used.
+
+After the export, the viewer lists the models that are missing from the file and why.
+
+**Models that are not found.** FlexViz looks where KiCad does: beside the board, in KiCad's own library, in the folders of your footprint libraries, and in the path variables set in KiCad. You can add folders with the `FLEXVIZ_3DMODEL_DIRS` environment variable.
 
 ## Two exporters
 
 | Exporter | Needs | Result |
 |---|---|---|
-| Built-in | Nothing | One solid per flat or bent region |
-| OCP | `build123d` | A single solid for the whole board where possible |
+| Built-in | Nothing | One exact solid for the board, parts with their colours |
+| OCP | `build123d` | One solid for the board, parts without colours, or as boxes with `--bbox-models` |
 
-The viewer uses the built-in exporter, except on KiCad 11 when `build123d` is installed in the plugin's environment. On KiCad 7 to 10 do not install `build123d` into KiCad's own Python, as its libraries conflict with KiCad's. Use the command line instead.
+The viewer always uses the built-in exporter. The OCP exporter is for the command line. Do not install `build123d` into KiCad's own Python, as its libraries conflict with KiCad's.
 
 ## Command line
 
@@ -25,7 +29,7 @@ python plugins/com_github_aightech_flexviz/step_export_cli.py board.kicad_pcb bo
 
 | Option | Meaning |
 |---|---|
-| `--backend native`, `ocp` or `auto` | Exporter to use. `auto` takes OCP when it is installed |
+| `--backend native`, `ocp` or `auto` | Exporter to use (default `native`, the built-in one). `auto` takes OCP when it is installed |
 | `--marker-layer LAYER` | Layer with the fold markers (default `User.1`) |
 | `--stiffener-layer LAYER` | Layer with the stiffener outlines (default: none) |
 | `--stiffener-thickness MM` | Stiffener thickness (default 0.2) |
@@ -41,9 +45,12 @@ The command line does not read the settings saved by the viewer.
 
 ## How the built-in exporter works
 
-1. The board is cut into flat and bent regions at the bend lines, as for the 3D view (see [the maths](math/README.md)).
-2. Cutting turns the arcs of the board outline into short lines. `outline_arcs.py` compares each region's edges with the original outline to find the arcs again, so that they stay true circles in the STEP file.
-3. `step_regions.py` turns each region into a closed solid. A flat region is a slab: flat top and bottom, flat sides along straight edges and cylindrical sides along arcs. A bent region is a piece of tube: two cylinders with radius `R` and `R + thickness`, closed by flat sides.
-4. Stiffeners are flat slabs on top of or below the region that contains them.
-5. `step_writer.py` writes points and edges once and reuses them, which is what makes each solid closed. Neighbouring regions are separate solids that touch.
-6. `step_models.py` adds each component model with its position. A model used several times is stored once.
+1. `exact_outline.py` turns the outline and the holes into polygons with fine chords, and remembers the circles that the arcs belong to.
+2. The board is cut into flat and bent regions at the bend lines, as for the 3D view (see [the maths](math/README.md)).
+3. `exact_outline.py` then joins the chords of each region to true arcs again. Where a bend line cuts an arc, the corner moves from the chord to the arc.
+4. `step_board.py` builds the solid. A flat region is a slab and a bent region is a piece of tube with radius `R` and `R + thickness`. `board_frame.py` says where each one is. Regions that touch share their edges and have no wall between them, so the board is one solid. An edge that runs diagonally over a bend, such as the rim of a hole, is a smooth curve, accurate to about a thousandth of a millimetre or better.
+5. Stiffeners are flat slabs that move with the region at their centre.
+6. `step_models.py` finds the model of each component and its position. `step_embed.py` copies the model's file into the export once, with its units, colours and sub-assemblies, and each component is a placement of it.
+7. `step_writer.py` writes the file. It mirrors the Y axis, which points down in KiCad and up in CAD programs.
+
+A bend that is tighter than the board is thick has no valid solid. The export then stops and names the bend.

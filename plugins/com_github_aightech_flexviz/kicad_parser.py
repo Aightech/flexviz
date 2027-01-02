@@ -457,9 +457,9 @@ class KiCadPCB:
         outline = self._edge_cuts()['outline']
         return contour_vertices(outline), outline
 
-    def get_polygon_cutouts(self) -> list[list[tuple[float, float]]]:
-        """Return the vertices of every non-circular opening in the board."""
-        return [contour_vertices(c) for c in self._edge_cuts()['cutouts']]
+    def get_cutout_contours(self) -> list[list[dict]]:
+        """Openings that are not circles, as their lines and arcs (see ``board_shapes``)."""
+        return self._edge_cuts()['cutouts']
 
     def get_circle_cutouts(self) -> list[CircleCutout]:
         """Return the circular openings in the board."""
@@ -867,7 +867,7 @@ class KiCadPCB:
                              segments=c if has_arcs(c) else [])
                 for c in shapes.polygons
             ]
-            polygons += [LayerPolygon(vertices=circle_points(*c), layer=layer)
+            polygons += [LayerPolygon(vertices=circle_points(*c), layer=layer, segments=circle_contour(*c))
                          for c in shapes.circles if c[2] > 0]
             polygons += [LayerPolygon(vertices=contour_vertices(c), layer=layer, segments=c)
                          for c in shapes.chained]

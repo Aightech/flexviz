@@ -384,7 +384,6 @@ def _write_step_with_models(pcb_solids, board_geometry, regions, thickness,
             except Exception:
                 continue
 
-            break  # first valid model per component
 
     shape_tool.UpdateAssemblies()
 

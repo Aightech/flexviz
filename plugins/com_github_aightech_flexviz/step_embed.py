@@ -1,126 +1,76 @@
-"""Copies the solids of an existing STEP file into the file being written."""
+"""Copies a whole STEP file into the file being written."""
+
+import re
+
+_STRING = r"'(?:[^']|'')*'"
+_COMMENT_OR_STRING = re.compile(rf"/\*.*?\*/|({_STRING})", re.DOTALL)
+_ENTITY = re.compile(rf"#(\d+)\s*=\s*((?:{_STRING}|[^';])*);")
+_REFERENCE = re.compile(rf"{_STRING}|#(\d+)")
+_ITEMS = re.compile(rf"(REPRESENTATION\s*\(\s*{_STRING}\s*,\s*\()\s*(\)?)")
 
 
 class StepEmbedder:
     """File-embedding part of StepWriter."""
 
-    def embed_step_file(self, step_path):
+    def embed_step_file(self, path: str) -> list:
         """
-        Parse a STEP file and embed its entities with renumbered IDs.
+        Copy everything in a STEP file, and return its top-level products.
 
-        Finds all MANIFOLD_SOLID_BREP entities in the file and returns
-        their new IDs. Entity IDs are renumbered to avoid conflicts.
-
-        Args:
-            step_path: path to a .step/.stp file
+        The file keeps its own units, colours and sub-assemblies, because all
+        entities are copied. Only their numbers change.
 
         Returns:
-            list of MANIFOLD_SOLID_BREP entity IDs in our numbering,
-            or None if parsing fails
+            (product definition, shape, placement) for each top-level product, for
+            `add_part`. Empty when the file has no shapes that can be placed.
         """
-        import re
-
         try:
-            with open(step_path, 'r', encoding='utf-8', errors='ignore') as f:
-                content = f.read()
-        except Exception:
-            return None
+            with open(path, "r", encoding="utf-8", errors="replace") as file:
+                text = file.read()
+        except OSError:
+            return []
+        text = _COMMENT_OR_STRING.sub(lambda m: m.group(1) or " ", text)
+        start = re.search(r"\bDATA\s*(\([^;]*\))?\s*;", text)
+        entities = {int(n): body for n, body in _ENTITY.findall(text, start.end())} if start else {}
+        roots = _top_level_products(entities)
+        if not roots:
+            return []
 
-        # Extract DATA section
-        data_match = re.search(r'\bDATA\s*;(.*?)\bENDSEC\s*;', content, re.DOTALL)
-        if not data_match:
-            return None
+        placement = self._placement((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+        shapes = {shape for _, shape in roots}
+        for shape in shapes:
+            entities[shape] = _ITEMS.sub(
+                lambda m: f"{m.group(1)}#-1{')' if m.group(2) else ','}", entities[shape], count=1)
+        numbers = {old: self._next_id + i for i, old in enumerate(entities)}
+        self._next_id += len(entities)
 
-        data_section = data_match.group(1)
+        def renumber(match):
+            if match.group(1) is None:
+                return match.group(0)
+            return f"#{numbers[int(match.group(1))]}" if int(match.group(1)) in numbers else "$"
 
-        # Parse entities: #id = ENTITY_TEXT ;
-        # Handle multi-line entities by joining everything first
-        entity_pattern = re.compile(r'#(\d+)\s*=\s*(.*?)\s*;', re.DOTALL)
+        for old, body in entities.items():
+            body = _REFERENCE.sub(renumber, " ".join(body.split()))
+            if old in shapes:
+                body = body.replace("#-1", f"#{placement}", 1)
+            self._entities.append((numbers[old], body.encode("ascii", "replace").decode("ascii")))
+        return [(numbers[product], numbers[shape], placement) for product, shape in roots]
 
-        old_entities = {}  # old_id -> entity_text
-        for m in entity_pattern.finditer(data_section):
-            old_id = int(m.group(1))
-            text = m.group(2).strip()
-            # Collapse internal whitespace
-            text = re.sub(r'\s+', ' ', text)
-            old_entities[old_id] = text
 
-        if not old_entities:
-            return None
+def _top_level_products(entities) -> list:
+    """(product definition, shape) of the products that are not part of another one."""
+    def references(text):
+        return [int(n) for n in _REFERENCE.findall(text) if n]
 
-        # Filter out product/context/representation entities — we only want geometry
-        skip_prefixes = (
-            'APPLICATION_CONTEXT', 'APPLICATION_PROTOCOL',
-            'PRODUCT_CONTEXT', 'PRODUCT_DEFINITION', 'PRODUCT(',
-            'SHAPE_DEFINITION', 'SHAPE_REPRESENTATION',
-            'ADVANCED_BREP_SHAPE_REPRESENTATION',
-            'MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION',
-            'STYLED_ITEM', 'PRESENTATION_STYLE',
-            'SURFACE_STYLE', 'FILL_AREA_STYLE', 'COLOUR_RGB',
-            'CURVE_STYLE', 'DRAUGHTING',
-            'REPRESENTATION_CONTEXT', 'GLOBAL_UNCERTAINTY',
-            'GLOBAL_UNIT', 'LENGTH_UNIT', 'PLANE_ANGLE_UNIT',
-            'SOLID_ANGLE_UNIT', 'NAMED_UNIT', 'SI_UNIT',
-            'LENGTH_MEASURE', 'PLANE_ANGLE_MEASURE',
-            'SOLID_ANGLE_MEASURE', 'UNCERTAINTY_MEASURE',
-            'GEOMETRIC_REPRESENTATION_CONTEXT',
-            '( GEOMETRIC_REPRESENTATION_CONTEXT',
-            '(GEOMETRIC_REPRESENTATION_CONTEXT',
-            'PRODUCT_DEFINITION_FORMATION',
-            'OVER_RIDING_STYLED_ITEM',
-            'PRESENTATION_LAYER',
-            'REPRESENTATION_RELATIONSHIP',
-            'ITEM_DEFINED_TRANSFORMATION',
-            'CONTEXT_DEPENDENT_SHAPE_REPRESENTATION',
-        )
+    def of(kind):
+        return [references(text) for text in entities.values() if re.match(rf"{kind}\s*\(", text)]
 
-        # Also skip compound entities that start with ( and contain context types
-        geom_entities = {}
-        for old_id, text in old_entities.items():
-            skip = False
-            # Check plain entity names
-            for prefix in skip_prefixes:
-                if text.startswith(prefix):
-                    skip = True
-                    break
-            # Check compound entities like (LENGTH_UNIT()...)
-            if not skip and text.startswith('('):
-                inner = text.upper()
-                if any(kw in inner for kw in [
-                    'LENGTH_UNIT', 'PLANE_ANGLE_UNIT', 'SOLID_ANGLE_UNIT',
-                    'NAMED_UNIT', 'SI_UNIT', 'REPRESENTATION_CONTEXT',
-                    'GLOBAL_UNCERTAINTY', 'GLOBAL_UNIT',
-                ]):
-                    skip = True
-            if not skip:
-                geom_entities[old_id] = text
-
-        if not geom_entities:
-            return None
-
-        # Build ID mapping: old_id -> new_id
-        id_map = {}
-        for old_id in sorted(geom_entities.keys()):
-            id_map[old_id] = self._next_id
-            self._next_id += 1
-
-        # Renumber references in entity text
-        def renumber_refs(text):
-            def replace_ref(m):
-                old_ref = int(m.group(1))
-                if old_ref in id_map:
-                    return f'#{id_map[old_ref]}'
-                # Reference to a skipped entity — should not happen for geometry
-                return m.group(0)
-            return re.sub(r'#(\d+)', replace_ref, text)
-
-        # Add renumbered entities
-        brep_ids = []
-        for old_id in sorted(geom_entities.keys()):
-            new_id = id_map[old_id]
-            new_text = renumber_refs(geom_entities[old_id])
-            self._entities.append((new_id, new_text))
-            if geom_entities[old_id].startswith('MANIFOLD_SOLID_BREP'):
-                brep_ids.append(new_id)
-
-        return brep_ids if brep_ids else None
+    used = {links[1] for links in of("NEXT_ASSEMBLY_USAGE_OCCURRENCE") if len(links) > 1}
+    found = {}
+    for links in of("SHAPE_DEFINITION_REPRESENTATION"):
+        if len(links) != 2 or not all(n in entities for n in links):
+            continue
+        product = (references(entities[links[0]]) or [None])[-1]
+        is_product = re.match(r"PRODUCT_DEFINITION(_WITH_ASSOCIATED_DOCUMENTS)?\s*\(", entities.get(product, ""))
+        if is_product and product not in used and _ITEMS.search(entities[links[1]]):
+            found.setdefault(product, links[1])
+    return list(found.items())

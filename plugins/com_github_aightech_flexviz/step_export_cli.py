@@ -21,6 +21,7 @@ from markers import detect_fold_markers
 from config import FlexConfig
 from stiffener import extract_stiffeners
 from step_export import board_to_step_native
+from step_models import describe_left_out, models_not_exported
 
 try:
     from step_export_ocp import board_to_step_ocp, is_ocp_available
@@ -36,9 +37,9 @@ def main():
     parser.add_argument('input', help='Input .kicad_pcb file')
     parser.add_argument('output', help='Output .step file')
     parser.add_argument('--backend', choices=['native', 'ocp', 'auto'],
-                        default='auto',
-                        help='STEP export backend (default: auto — '
-                             'prefers ocp if build123d is installed)')
+                        default='native',
+                        help='STEP export backend (default: native). ocp needs build123d, '
+                             'auto takes ocp when build123d is installed')
     parser.add_argument('--marker-layer', default='User.1',
                         help='Fold marker layer (default: User.1)')
     parser.add_argument('--stiffener-layer', default=None,
@@ -96,6 +97,8 @@ def main():
         bbox_models=args.bbox_models,
     )
     if ok:
+        if args.include_models:
+            print(describe_left_out(models_not_exported(geom, pcb_dir, pcb, args.include_wrl_models)).strip() or "All models exported")
         # Compress to .stpZ if requested
         if args.compress:
             import gzip
