@@ -1,9 +1,12 @@
 """Which models make a STEP file large."""
 
+import os
+
 import pytest
 
 from geometry import extract_geometry
 from step_boards import board, export
+from step_embed import size_when_embedded
 from step_weight import board_weight, file_size_text, model_weights
 
 
@@ -31,7 +34,7 @@ def test_the_heaviest_model_comes_first_and_copies_count_once(tmp_path, parts):
                                     footprint(heavy, "U2", "(hide yes)"), footprint("/nowhere/a.step", "U3")]))
     found = model_weights(extract_geometry(pcb), str(tmp_path), pcb)
     assert [(w.path, w.references, w.size) for w in found] == [
-        (str(heavy), ["U1"], heavy.stat().st_size), (str(light), ["R1", "R2"], light.stat().st_size)]
+        (str(heavy), ["U1"], size_when_embedded(str(heavy))), (str(light), ["R1", "R2"], size_when_embedded(str(light)))]
 
 
 def test_the_weights_add_up_to_the_file(tmp_path, parts):
@@ -40,6 +43,16 @@ def test_the_weights_add_up_to_the_file(tmp_path, parts):
     export(tmp_path, pcb, include_models=True)
     expected = board_weight(geometry, []) + sum(w.size for w in model_weights(geometry, str(tmp_path), pcb))
     assert (tmp_path / "board.step").stat().st_size == pytest.approx(expected, rel=0.1)
+
+
+def test_a_model_that_was_changed_is_weighed_again(tmp_path, parts):
+    light, heavy = parts
+    pcb = board(footprints=footprint(light, "R1"))
+    before, = model_weights(extract_geometry(pcb), str(tmp_path), pcb)
+    light.write_text(heavy.read_text())
+    os.utime(light, (1, 1))
+    after, = model_weights(extract_geometry(pcb), str(tmp_path), pcb)
+    assert after.size > 2 * before.size
 
 
 def test_every_copy_of_a_wrl_model_counts(tmp_path):

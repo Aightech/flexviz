@@ -3,13 +3,16 @@
 import os
 import tempfile
 from dataclasses import dataclass
+from functools import lru_cache
 
 try:
     from .model_loader import load_model
+    from .step_embed import size_when_embedded
     from .step_export import board_to_step_native
     from .step_models import STEP_ENDINGS, _resolve_model_path_for_step
 except ImportError:
     from model_loader import load_model
+    from step_embed import size_when_embedded
     from step_export import board_to_step_native
     from step_models import STEP_ENDINGS, _resolve_model_path_for_step
 
@@ -27,8 +30,8 @@ class ModelWeight:
 def model_weights(board_geometry, pcb_dir=None, pcb=None, include_wrl=False) -> list:
     """Models that an export would include, heaviest first.
 
-    A STEP model is copied into the file once, so its size is that of its own
-    file however many components use it. A WRL model is written for each one.
+    A STEP model is copied into the file once, so its size does not depend on
+    how many components use it. A WRL model is written for each one.
     """
     files, weights = {}, {}
     for component in board_geometry.components:
@@ -42,12 +45,17 @@ def model_weights(board_geometry, pcb_dir=None, pcb=None, include_wrl=False) -> 
                 weights.setdefault(path, ModelWeight(path, [], 0)).references.append(component.reference)
     for weight in weights.values():
         if weight.path.lower().endswith(STEP_ENDINGS):
-            weight.size = os.path.getsize(weight.path)
+            weight.size = _step_size(weight.path, os.stat(weight.path).st_mtime_ns)
         else:
             loaded = load_model(weight.path)
             triangles = sum(len(face) - 2 for face in loaded.mesh.faces) if loaded else 0
             weight.size = triangles * BYTES_PER_TRIANGLE * len(weight.references)
     return sorted(weights.values(), key=lambda weight: -weight.size)
+
+
+@lru_cache(maxsize=1024)
+def _step_size(path, _changed):
+    return size_when_embedded(path)
 
 
 def board_weight(board_geometry, markers, stiffeners=None) -> int:
