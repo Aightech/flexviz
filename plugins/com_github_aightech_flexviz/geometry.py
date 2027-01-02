@@ -9,8 +9,10 @@ from dataclasses import dataclass, field
 import math
 
 try:
+    from .board_shapes import circle_contour, contour_vertices
     from .kicad_parser import KiCadPCB
 except ImportError:
+    from board_shapes import circle_contour, contour_vertices
     from kicad_parser import KiCadPCB
 
 
@@ -240,6 +242,19 @@ class BoardGeometry:
         return result
 
 
+def _outline_segments(contour) -> list[OutlineSegment]:
+    """Lines and arcs of a contour, see board_shapes."""
+    return [OutlineSegment(type=seg['type'], start=seg['start'], end=seg['end'], center=seg.get('center'),
+                           radius=seg.get('radius', 0.0), mid=seg.get('mid')) for seg in contour]
+
+
+def _round_hole(x: float, y: float, radius: float) -> Polygon:
+    """A circle as a polygon that remembers its arcs."""
+    polygon = circle_to_polygon(x, y, radius)
+    polygon.segments = _outline_segments(circle_contour(x, y, radius))
+    return polygon
+
+
 def extract_geometry(pcb: KiCadPCB) -> BoardGeometry:
     """
     Extract all geometry from a KiCad PCB.
@@ -256,19 +271,7 @@ def extract_geometry(pcb: KiCadPCB) -> BoardGeometry:
     # Get board outline with arc info
     outline_points, outline_segs = pcb.get_board_outline_with_arcs()
 
-    # Convert segment dicts to OutlineSegment objects
-    segments = []
-    for seg in outline_segs:
-        segments.append(OutlineSegment(
-            type=seg['type'],
-            start=seg['start'],
-            end=seg['end'],
-            center=seg.get('center'),
-            radius=seg.get('radius', 0.0),
-            mid=seg.get('mid')
-        ))
-
-    outline = Polygon(outline_points, segments) if outline_points else Polygon([], [])
+    outline = Polygon(outline_points, _outline_segments(outline_segs)) if outline_points else Polygon([], [])
 
     # Get traces by layer
     traces = {}
@@ -372,25 +375,15 @@ def extract_geometry(pcb: KiCadPCB) -> BoardGeometry:
 
     # Circle cutouts (gr_circle elements)
     for circle in pcb.get_circle_cutouts():
-        cutout_poly = circle_to_polygon(
-            circle.center_x,
-            circle.center_y,
-            circle.radius
-        )
-        cutouts.append(cutout_poly)
+        cutouts.append(_round_hole(circle.center_x, circle.center_y, circle.radius))
 
     # Polygon cutouts (closed polygons from gr_line/gr_arc that aren't the outline)
-    for poly_verts in pcb.get_polygon_cutouts():
-        cutouts.append(Polygon(poly_verts))
+    for contour in pcb.get_cutout_contours():
+        cutouts.append(Polygon(contour_vertices(contour), _outline_segments(contour)))
 
     # Drill holes as cutouts (through-hole pads and mounting holes)
     for hole in pcb.get_drill_holes():
-        hole_poly = circle_to_polygon(
-            hole.center_x,
-            hole.center_y,
-            hole.diameter / 2  # radius = diameter / 2
-        )
-        cutouts.append(hole_poly)
+        cutouts.append(_round_hole(hole.center_x, hole.center_y, hole.diameter / 2))
 
     return BoardGeometry(
         outline=outline,

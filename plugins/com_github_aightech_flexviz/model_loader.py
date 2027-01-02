@@ -17,8 +17,10 @@ from dataclasses import dataclass
 from typing import Optional
 
 try:
+    from .kicad_settings import footprint_libraries, path_variable
     from .mesh_types import Mesh
 except ImportError:
+    from kicad_settings import footprint_libraries, path_variable
     from mesh_types import Mesh
 
 
@@ -249,22 +251,18 @@ def expand_kicad_vars(path: str, pcb_dir: str = None, pcb=None) -> Optional[str]
     if path.startswith("kicad-embed://"):
         return extract_embedded_model(path, pcb, pcb_dir)
 
-    if path.startswith(("../", "./")):
-        in_library = re.sub(r"^(\.\.?/)+", "", path)
-        candidates = [os.path.normpath(os.path.join(pcb_dir, path))] if pcb_dir else []
-        candidates += [os.path.join(folder, in_library) for folder in user_model_dirs()]
-        return first_existing(candidates)
-
     variable = re.search(r"\$\{([^}]+)\}", path)
+    if not variable and os.path.isabs(path):
+        return path if os.path.exists(path) else None
     if not variable:
-        return path if os.path.isabs(path) and os.path.exists(path) else None
+        # Relative to the board, or to the library that the footprint came from
+        in_library = re.sub(r"^(\.\.?/)+", "", path)
+        candidates = [os.path.join(folder, path) for folder in [pcb_dir, *footprint_libraries(pcb_dir)] if folder]
+        candidates += [os.path.join(folder, in_library) for folder in user_model_dirs()]
+        return first_existing(os.path.normpath(c) for c in candidates)
 
     name = variable.group(1)
-    folders = []
-    if os.environ.get(name):
-        folders.append(os.environ[name])
-    if name == "KIPRJMOD" and pcb_dir:
-        folders.append(pcb_dir)
+    folders = path_variable(name, pcb_dir)
     library = re.fullmatch(r"KICAD(\d+)_3DMODEL_DIR|KISYS3DMOD", name)
     if library:
         folders += installed_model_dirs(library.group(1) or "")

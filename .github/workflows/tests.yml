@@ -47,7 +47,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt "build123d${{ matrix.build123d }}"
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgl1
-      - run: pytest tests/test_step_export_ocp.py tests/test_step_writer.py
+      - run: pytest tests/test_step_export_ocp.py tests/test_step_native_occ.py tests/test_step_native.py tests/test_step_writer.py
 
   kicad-linux:
     name: KiCad ${{ matrix.kicad }} on Linux

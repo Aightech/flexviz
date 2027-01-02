@@ -12,20 +12,10 @@ except ImportError:
 
 try:
     from .step_export import board_to_step_native
+    from .step_models import describe_left_out, models_not_exported
 except ImportError:
     from step_export import board_to_step_native
-
-# OCP backend (preferred when available — exact B-Rep via build123d)
-try:
-    from .step_export_ocp import board_to_step_ocp, is_ocp_available
-except ImportError:
-    try:
-        from step_export_ocp import board_to_step_ocp, is_ocp_available
-    except ImportError:
-        def board_to_step_ocp(*a, **kw):
-            raise ImportError("build123d required")
-        def is_ocp_available():
-            return False
+    from step_models import describe_left_out, models_not_exported
 
 
 class ExportActions:
@@ -72,70 +62,54 @@ class ExportActions:
         if self.board_geometry is None:
             wx.MessageBox("No board geometry to export.", "Export Error", wx.OK | wx.ICON_WARNING)
             return
-
         with wx.FileDialog(
             self,
             "Export STEP",
             wildcard="STEP files (*.step;*.stp)|*.step;*.stp",
             style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT
         ) as dialog:
-            if dialog.ShowModal() == wx.ID_OK:
-                path = dialog.GetPath()
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            path = dialog.GetPath()
+        with StepOptions(self) as options:
+            if options.ShowModal() != wx.ID_OK:
+                return
+            models, wrl = options.models.GetValue(), options.wrl.GetValue()
 
-                # Show options dialog
-                include_models = False
-                include_wrl = False
-                opts = wx.Dialog(self, title="STEP Export Options", size=(320, 160))
-                sizer = wx.BoxSizer(wx.VERTICAL)
-                cb_models = wx.CheckBox(opts, label="Include 3D component models")
-                cb_wrl = wx.CheckBox(opts, label="Include WRL-only models (no STEP equivalent)")
-                cb_wrl.Enable(False)
-                cb_models.Bind(wx.EVT_CHECKBOX,
-                               lambda e: cb_wrl.Enable(cb_models.IsChecked()))
-                sizer.Add(cb_models, 0, wx.ALL, 10)
-                sizer.Add(cb_wrl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-                btn_sizer = opts.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL)
-                sizer.Add(btn_sizer, 0, wx.EXPAND | wx.ALL, 10)
-                opts.SetSizer(sizer)
-                opts.Fit()
-                if opts.ShowModal() != wx.ID_OK:
-                    opts.Destroy()
-                    return
-                include_models = cb_models.IsChecked()
-                include_wrl = cb_wrl.IsChecked()
-                opts.Destroy()
+        with wx.BusyCursor():
+            saved, text = self.export_step(path, models, wrl)
+        if saved:
+            wx.MessageBox(text, "Export Complete", wx.OK | wx.ICON_INFORMATION)
+        else:
+            wx.MessageBox(text, "Export Error", wx.OK | wx.ICON_ERROR)
 
-                pcb_dir = os.path.dirname(self.pcb_filepath) if self.pcb_filepath else None
+    def export_step(self, path: str, include_models: bool, include_wrl: bool):
+        """Write the STEP file. Returns whether it worked, and a text for the user."""
+        folder = os.path.dirname(self.pcb_filepath) if self.pcb_filepath else None
+        stiffeners = extract_stiffeners(self.pcb, self.config) if self.pcb and self.config.has_stiffener else []
+        problems = []
+        if not board_to_step_native(self.board_geometry, self.fold_markers or [], path, pcb=self.pcb,
+                                    stiffeners=stiffeners, pcb_dir=folder, include_models=include_models,
+                                    include_wrl_models=include_wrl, problems=problems):
+            return False, "STEP export failed.\n\n" + "\n".join(problems)
+        text = f"Exported to:\n{path}"
+        if include_models:
+            text += describe_left_out(models_not_exported(self.board_geometry, folder, self.pcb, include_wrl))
+        return True, text
 
-                wx.BeginBusyCursor()
-                try:
-                    stiffeners = None
-                    if hasattr(self, 'pcb') and self.pcb and hasattr(self, 'config') and self.config.has_stiffener:
-                        stiffeners = extract_stiffeners(self.pcb, self.config)
 
-                    # Prefer OCP backend when in IPC mode (out-of-process)
-                    export_fn = board_to_step_native
-                    if is_ocp_available() and getattr(self, 'kicad_ipc', None):
-                        export_fn = board_to_step_ocp
+class StepOptions(wx.Dialog):
+    """Asks which 3D models go in a STEP file."""
 
-                    success = export_fn(
-                        self.board_geometry,
-                        self.fold_markers or [],
-                        path,
-                        config=getattr(self, 'config', None),
-                        pcb=getattr(self, 'pcb', None),
-                        stiffeners=stiffeners,
-                        pcb_dir=pcb_dir,
-                        include_models=include_models,
-                        include_wrl_models=include_wrl,
-                    )
-                    if success:
-                        wx.MessageBox(f"Exported to:\n{path}", "Export Complete", wx.OK | wx.ICON_INFORMATION)
-                    else:
-                        wx.MessageBox("STEP export failed.", "Export Error", wx.OK | wx.ICON_ERROR)
-                except Exception as e:
-                    import traceback
-                    err_msg = f"STEP export error:\n\n{e}\n\n{traceback.format_exc()}"
-                    wx.MessageBox(err_msg, "Export Error", wx.OK | wx.ICON_ERROR)
-                finally:
-                    wx.EndBusyCursor()
+    def __init__(self, parent):
+        super().__init__(parent, title="STEP Export Options")
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        self.models = wx.CheckBox(self, label="Include 3D component models")
+        self.models.SetValue(True)
+        self.wrl = wx.CheckBox(self, label="Include models that only exist as WRL (larger file)")
+        self.models.Bind(wx.EVT_CHECKBOX, lambda event: self.wrl.Enable(event.IsChecked()))
+        gap = self.FromDIP(10)
+        sizer.Add(self.models, 0, wx.ALL, gap)
+        sizer.Add(self.wrl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
+        sizer.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.EXPAND | wx.ALL, gap)
+        self.SetSizerAndFit(sizer)

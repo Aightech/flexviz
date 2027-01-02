@@ -86,9 +86,13 @@ Code must run on Python 3.9 (KiCad on macOS): no `X | None` in annotations. Modu
 
 7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it.
 
-8. **step_export.py**: Built-in STEP export (pure Python). `outline_arcs.py` finds the outline's arcs again on each region, `step_regions.py` makes a solid of each region and `step_models.py` places the component models. `step_writer.py` writes the file, with `step_solids.py` and `step_embed.py` as parts of its `StepWriter` class.
+8. **step_export.py**: Built-in STEP export (pure Python, no numpy). `exact_outline.py` finds the lines and true arcs around each region, `board_frame.py` gives the plane or cylinder of each region, and `step_board.py` joins them to one solid. `step_models.py` places the component models and `step_embed.py` copies their files. `step_writer.py` writes the file. Coordinates are KiCad's (Y down) everywhere; only `StepWriter(mirror_y=True)` turns them into CAD's.
 
-   `step_export_ocp.py` is an optional exporter based on build123d; `ocp_shapes.py` makes its faces and solids, `ocp_shell.py` sews them into one. They take every OpenCASCADE name from `ocp_compat.py`, which hides the differences between build123d versions.
+   Models are found by `model_loader.expand_kicad_vars`, which uses `kicad_settings.py` to read KiCad's library tables and path variables.
+
+   Tests read STEP files back with `tests/step_file.py` (closed solids, true circles, placed parts), and with Open CASCADE in `tests/test_step_native_occ.py` when `build123d` is installed.
+
+   `step_export_ocp.py` is an optional exporter based on build123d; `outline_arcs.py` and `step_regions.py` prepare its regions, `ocp_shapes.py` makes its faces and solids, `ocp_shell.py` sews them into one. They take every OpenCASCADE name from `ocp_compat.py`, which hides the differences between build123d versions.
 
    Scripts in other projects import `_compute_component_placement` from `step_export` and `split_board_into_regions` from `planar_subdivision`: keep those names working.
 

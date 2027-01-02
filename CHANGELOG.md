@@ -20,12 +20,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Components on a bend stay rigid instead of bending with the board
 - The camera stays where it is when the board is refreshed
 - The viewer needs numpy next to PyOpenGL
+- STEP files hold the board as one exact solid instead of one block for each region, and component models keep their colours
+- STEP export includes the component models unless you untick them, and lists those that are missing
+- The viewer and the command line use the built-in STEP exporter also when `build123d` is installed. Use `--backend ocp` for the other one
 
 ### Fixed
 - The design checks ignored angles changed in the viewer
 - A fold whose line stopped just before the board edge had no bend, which tore the board there, in the viewer and in STEP files
 - A fold at exactly 0 degrees made everything beyond it disappear, in the viewer and in STEP files
 - 3D models with an offset or a rotation were drawn mirrored or in the wrong place
+- Component models were missing from STEP files: only one copy of each model appeared, in the wrong place
+- 3D models with a path relative to their footprint library, as made by tools such as easyeda2kicad, were not found
+- Round holes, slots and stiffeners were polygons in STEP files, and holes in a bend were missing
+- STEP files were a mirror image of the board
+- Stiffeners on the top side were inside the board in STEP files, and a stiffener around a hole could be left out
 - The OCP exporter works with `build123d` 0.13 and later
 
 ## [1.3.0] - 2027-01-01

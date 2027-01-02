@@ -4,258 +4,158 @@ import math
 import os
 
 try:
-    from .vectors import _normalize, _sub, _add, _scale
-    from .bend_transform import (
-        transform_point, _rotation_matrix_around_axis, _apply_rotation, _multiply_matrices,
-    )
-    from .planar_subdivision import find_containing_region
+    from .bend_transform import _apply_rotation, _multiply_matrices
+    from .board_frame import part_frame
+    from .model_loader import expand_kicad_vars, load_model
+    from .vectors import _add, _scale
 except ImportError:
-    from vectors import _normalize, _sub, _add, _scale
-    from bend_transform import (
-        transform_point, _rotation_matrix_around_axis, _apply_rotation, _multiply_matrices,
-    )
-    from planar_subdivision import find_containing_region
+    from bend_transform import _apply_rotation, _multiply_matrices
+    from board_frame import part_frame
+    from model_loader import expand_kicad_vars, load_model
+    from vectors import _add, _scale
 
-try:
-    from .step_regions import _compute_region_normal, _recipe_with_fold_defs
-except ImportError:
-    from step_regions import _compute_region_normal, _recipe_with_fold_defs
+STEP_ENDINGS = (".step", ".stp")
+MESH_ENDINGS = (".wrl", ".vrml")
 
 
-def _resolve_model_path_for_step(model_path, pcb_dir=None, pcb=None,
-                                  include_wrl=False):
-    """Resolve a component model path, preferring STEP over WRL.
+def _resolve_model_path_for_step(model_path, pcb_dir=None, pcb=None, include_wrl=False):
+    """Find the file of a model, or None when it cannot be exported.
 
-    For WRL models, checks if a STEP version exists in the same folder.
-    Only returns WRL paths if include_wrl is True and no STEP alternative exists.
-
-    Returns:
-        Resolved absolute path, or None if not found/not allowed.
+    For a WRL model, a STEP file with the same name is preferred. The WRL file
+    itself is returned only with `include_wrl`.
     """
-    try:
-        from .model_loader import expand_kicad_vars
-    except ImportError:
-        from model_loader import expand_kicad_vars
-
-    resolved = expand_kicad_vars(model_path, pcb_dir, pcb)
-    if resolved is None:
-        return None
-
-    ext = os.path.splitext(resolved)[1].lower()
-
-    if ext in ('.step', '.stp'):
-        return resolved
-
-    if ext in ('.wrl', '.vrml'):
-        # Check if a STEP version exists in the same folder
-        base = os.path.splitext(resolved)[0]
-        for step_ext in ('.step', '.stp'):
-            step_path = base + step_ext
-            if os.path.exists(step_path):
-                return step_path
-
-        # No STEP alternative — only return WRL if explicitly allowed
-        if include_wrl:
-            return resolved
-        return None
-
-    # Other formats — skip for STEP export
+    path = expand_kicad_vars(model_path, pcb_dir, pcb)
+    base, ending = os.path.splitext(path or model_path)
+    if path and ending.lower() in STEP_ENDINGS:
+        return path
+    if ending.lower() in MESH_ENDINGS:
+        for other in STEP_ENDINGS:
+            found = expand_kicad_vars(base + other, pcb_dir, pcb)
+            if found and os.path.exists(found):
+                return found
+        return path if include_wrl else None
     return None
 
 
-def _compute_component_placement(comp, model_info, thickness, regions):
-    """Compute the STEP placement (origin, z_axis, x_axis) for a component.
-
-    Uses the same transform chain as the viewer (model_loader.py):
-    scale → model rotation → model offset → component rotation →
-    back mirror → component position → fold recipe.
-
-    Derives the placement by transforming 4 reference points (origin +
-    unit axis tips) through the full chain, then extracting the
-    AXIS2_PLACEMENT_3D from the result.
+def models_not_exported(board_geometry, pcb_dir=None, pcb=None, include_wrl=False) -> list:
+    """Visible models that a STEP export leaves out.
 
     Returns:
-        (origin, z_axis, x_axis) as 3-tuples, or None if placement fails.
+        (component reference, model path as in the board, reason) for each one
     """
-    is_back = comp.layer == "B.Cu"
+    reasons = {}
+    left_out = []
+    for component in board_geometry.components:
+        for model in component.models or []:
+            if model.hide:
+                continue
+            if model.path not in reasons:
+                found = _resolve_model_path_for_step(model.path, pcb_dir, pcb, include_wrl)
+                there = expand_kicad_vars(model.path, pcb_dir, pcb)
+                reasons[model.path] = None if found else "no STEP file" if there else "not found"
+            if reasons[model.path]:
+                left_out.append((component.reference, model.path, reasons[model.path]))
+    return left_out
 
-    # Same rotation lambdas as apply_model_transform
-    def rot_x(a):
-        c, s = math.cos(a), math.sin(a)
-        return lambda x, y, z: (x, y*c - z*s, y*s + z*c)
-    def rot_y(a):
-        c, s = math.cos(a), math.sin(a)
-        return lambda x, y, z: (x*c + z*s, y, -x*s + z*c)
-    def rot_z(a):
-        c, s = math.cos(a), math.sin(a)
-        return lambda x, y, z: (x*c - y*s, x*s + y*c, z)
 
-    rx = rot_x(math.radians(model_info.rotate[0]))
-    ry = rot_y(math.radians(model_info.rotate[1]))
-    rz = rot_z(math.radians(model_info.rotate[2]))
-    comp_rz = rot_z(math.radians(-comp.angle))
+def _turn(axis: int, degrees: float) -> list:
+    """Matrix of a turn around X (0), Y (1) or Z (2)."""
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    a, b = (axis + 1) % 3, (axis + 2) % 3
+    matrix = [[float(i == j) for j in range(3)] for i in range(3)]
+    matrix[a][a], matrix[a][b], matrix[b][a], matrix[b][b] = cos, -sin, sin, cos
+    return matrix
 
-    def _flat_transform(x, y, z):
-        """Apply model → component transform (same as viewer, no fold)."""
-        # 1. Scale
-        x *= model_info.scale[0]
-        y *= model_info.scale[1]
-        z *= model_info.scale[2]
-        # 2. Model rotation (ZYX)
-        x, y, z = rz(x, y, z)
-        x, y, z = ry(x, y, z)
-        x, y, z = rx(x, y, z)
-        # 3. Model offset
-        # KiCad stores model offset in the model's Y-up frame (OpenGL/STEP/VRML
-        # convention used by KiCad's 3D viewer); this transform chain operates
-        # in the PCB's Y-down frame, so the Y component must be negated.
-        x += model_info.offset[0]
-        y -= model_info.offset[1]
-        z += model_info.offset[2]
-        # 4. Component rotation
-        x, y, z = comp_rz(x, y, z)
-        # 5. Back layer
-        if is_back:
-            z = -z - thickness
-        # 6. Component position
-        x += comp.center[0]
-        y += comp.center[1]
-        return (x, y, z)
 
-    # Transform 4 reference points to get the full placement
-    origin_flat = _flat_transform(0, 0, 0)
-    x_tip_flat = _flat_transform(1, 0, 0)
-    y_tip_flat = _flat_transform(0, 1, 0)
-    z_tip_flat = _flat_transform(0, 0, 1)
+def _model_axes(component, model, thickness, regions):
+    """Where the origin and the X, Y and Z axes of a model end up on the folded board.
 
-    # Apply fold recipe
-    containing_region = find_containing_region(comp.center, regions)
-    if containing_region is not None and containing_region.fold_recipe:
-        recipe_defs = _recipe_with_fold_defs(containing_region.fold_recipe)
+    KiCad places models in a frame with Y up. The board has Y down, so Y is
+    mirrored at the end and the axes are left-handed. `model_layer.model_matrix`
+    does the same for the viewer.
+    """
+    back = component.layer == "B.Cu"
+    turn = _turn(2, component.angle)
+    if back:
+        turn = _multiply_matrices(turn, [[1, 0, 0], [0, -1, 0], [0, 0, -1]])
+    offset = _apply_rotation(turn, model.offset)
+    for axis in (2, 1, 0):
+        turn = _multiply_matrices(turn, _turn(axis, -model.rotate[axis]))
 
-        origin_3d = transform_point((origin_flat[0], origin_flat[1]), recipe_defs)
-        normal = _compute_region_normal(containing_region, recipe_defs)
-        n = _normalize(normal)
-        origin_3d = _add(origin_3d, _scale(n, origin_flat[2]))
+    x, y = component.center
+    origin = (x + offset[0], y - offset[1], offset[2] - (thickness if back else 0.0))
+    axes = [(turn[0][i], -turn[1][i], turn[2][i]) for i in range(3)]
 
-        # Build cumulative fold rotation for axis directions
-        cum_rot = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-        for entry in recipe_defs:
-            f = entry[0]
-            c = entry[1]
-            back = entry[2] if len(entry) > 2 else False
-            if c == "AFTER":
-                f_axis_3d = _apply_rotation(cum_rot, (f.axis[0], f.axis[1], 0.0))
-                rotation_angle = -f.angle if back else f.angle
-                fold_rot = _rotation_matrix_around_axis(f_axis_3d, rotation_angle)
-                cum_rot = _multiply_matrices(fold_rot, cum_rot)
+    frame = part_frame(component.center, regions)
+    return frame.at(origin, origin[2]), [frame.direction(axis) for axis in axes]
 
-        # Transform axis directions through fold rotation
-        x_dir_flat = _sub(x_tip_flat, origin_flat)
-        z_dir_flat = _sub(z_tip_flat, origin_flat)
-        x_axis = _normalize(_apply_rotation(cum_rot, x_dir_flat))
-        z_axis = _normalize(_apply_rotation(cum_rot, z_dir_flat))
-        origin = origin_3d
-    else:
-        origin = origin_flat
-        x_axis = _normalize(_sub(x_tip_flat, origin_flat))
-        z_axis = _normalize(_sub(z_tip_flat, origin_flat))
 
+def _compute_component_placement(comp, model_info, thickness, regions):
+    """Placement of a model on the folded board, in KiCad's coordinates (Y down).
+
+    Returns:
+        (origin, z_axis, x_axis). To get CAD coordinates, change the sign of each Y.
+        The Y axis of the model is then z_axis x x_axis.
+    """
+    origin, (x_axis, _, z_axis) = _model_axes(comp, model_info, thickness, regions)
     return origin, z_axis, x_axis
 
 
-def _export_component_models(writer, board_geometry, regions, thickness,
-                              pcb_dir=None, pcb=None, include_wrl=False):
-    """Export 3D component models in the STEP file.
+def _export_component_models(writer, board_geometry, regions, thickness, pcb_dir=None, pcb=None, include_wrl=False):
+    """Add the visible models of all components to the STEP file.
 
-    For STEP source models: embeds the original B-Rep entities directly
-    (preserving exact geometry) and positions via REPRESENTATION_RELATIONSHIP.
-    For WRL source models: tessellates to triangle mesh as fallback.
-
-    Identical STEP models are embedded once and reused across all instances.
+    A STEP model is copied into the file once, and placed for each component. A WRL
+    model becomes a solid of triangles.
     """
-    try:
-        from .model_loader import load_model, apply_model_transform
-    except ImportError:
-        from model_loader import load_model, apply_model_transform
-
-    # Cache: resolved_path -> list of brep_ids (for STEP) or LoadedModel (for WRL)
-    step_embed_cache = {}   # path -> [brep_id, ...]
-    wrl_mesh_cache = {}     # path -> LoadedModel or None
-
-    for comp in board_geometry.components:
-        if not comp.models:
-            continue
-
-        for model_info in comp.models:
-            if model_info.hide:
+    files, embedded = {}, {}
+    for component in board_geometry.components:
+        for model in component.models or []:
+            if model.hide:
                 continue
-
-            resolved = _resolve_model_path_for_step(
-                model_info.path, pcb_dir, pcb, include_wrl)
-            if resolved is None:
+            if model.path not in files:
+                files[model.path] = _resolve_model_path_for_step(model.path, pcb_dir, pcb, include_wrl)
+            path = files[model.path]
+            if path is None:
                 continue
-
-            ext = os.path.splitext(resolved)[1].lower()
-            is_step = ext in ('.step', '.stp')
-
-            if is_step:
-                # Embed STEP B-Rep directly (exact geometry, much smaller)
-                if resolved not in step_embed_cache:
-                    brep_ids = writer.embed_step_file(resolved)
-                    step_embed_cache[resolved] = brep_ids
-
-                brep_ids = step_embed_cache[resolved]
-                if brep_ids:
-                    # Compute placement transform for this component
-                    placement = _compute_component_placement(
-                        comp, model_info, thickness, regions)
-                    if placement:
-                        origin, z_axis, x_axis = placement
-                        writer.add_sub_assembly(brep_ids, comp.reference,
-                                                origin, z_axis, x_axis)
+            origin, axes = _model_axes(component, model, thickness, regions)
+            if path.lower().endswith(STEP_ENDINGS):
+                if path not in embedded:
+                    embedded[path] = writer.embed_step_file(path)
+                    if not embedded[path]:
+                        print(f"STEP export: no shapes found in {path}")
+                writer.add_part(embedded[path], component.reference, origin, axes[2], axes[0])
             else:
-                # WRL: tessellate to triangles (fallback)
-                if resolved not in wrl_mesh_cache:
-                    wrl_mesh_cache[resolved] = load_model(resolved)
-                loaded = wrl_mesh_cache[resolved]
-                if loaded is None:
-                    continue
+                _add_mesh(writer, load_model(path), component.reference, origin, axes, model.scale)
 
-                is_back = comp.layer == "B.Cu"
-                transformed_mesh = apply_model_transform(
-                    loaded.mesh, comp.center, comp.angle,
-                    model_info.offset, model_info.scale,
-                    model_info.rotate, thickness, is_back,
-                )
 
-                if not transformed_mesh.vertices or not transformed_mesh.faces:
-                    continue
+def _add_mesh(writer, loaded, name, origin, axes, scale):
+    if loaded is None:
+        return
+    def place(vertex):
+        for axis, value, factor in zip(axes, vertex, scale):
+            yield _scale(axis, value * factor)
+    points = []
+    for vertex in loaded.mesh.vertices:
+        x, y, z = place(vertex)
+        points.append(_add(origin, _add(x, _add(y, z))))
+    triangles = []
+    for face in loaded.mesh.faces:
+        # The axes are left-handed, which turns the faces inside out
+        triangles += [(face[0], face[i + 1], face[i]) for i in range(1, len(face) - 1)]
+    solid = writer.build_tessellated_solid(points, triangles)
+    if solid is not None:
+        writer.add_body(solid, name)
 
-                # Apply fold recipe if component is in a folded region
-                containing_region = find_containing_region(comp.center, regions)
-                if containing_region is not None and containing_region.fold_recipe:
-                    recipe_defs = _recipe_with_fold_defs(containing_region.fold_recipe)
-                    normal = _compute_region_normal(containing_region, recipe_defs)
-                    n = _normalize(normal)
-                    verts_3d = []
-                    for v in transformed_mesh.vertices:
-                        base_3d = transform_point((v[0], v[1]), recipe_defs)
-                        verts_3d.append(_add(base_3d, _scale(n, v[2])))
-                else:
-                    verts_3d = [(v[0], v[1], v[2])
-                                for v in transformed_mesh.vertices]
 
-                tri_faces = []
-                for face in transformed_mesh.faces:
-                    if len(face) == 3:
-                        tri_faces.append(face)
-                    elif len(face) == 4:
-                        tri_faces.append((face[0], face[1], face[2]))
-                        tri_faces.append((face[0], face[2], face[3]))
-
-                brep_id = writer.build_tessellated_solid(verts_3d, tri_faces)
-                if brep_id is not None:
-                    writer.add_body(brep_id, comp.reference)
-
-            break  # Only use first valid model per component
+def describe_left_out(left_out, most: int = 8) -> str:
+    """Text about the models that are not in the file, or "" when all are."""
+    if not left_out:
+        return ""
+    parts: dict = {}
+    for reference, path, reason in left_out:
+        parts.setdefault((path, reason), []).append(reference)
+    lines = [f"{os.path.basename(path)} ({reason}): {', '.join(names[:4])}{' ...' if len(names) > 4 else ''}"
+             for (path, reason), names in parts.items()]
+    if len(lines) > most:
+        lines[most:] = [f"... and {len(lines) - most} more files"]
+    return f"\n\n{len(left_out)} models are missing from the file:\n" + "\n".join(lines)
