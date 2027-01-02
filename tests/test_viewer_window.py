@@ -465,3 +465,18 @@ def test_window_fits_on_the_screen(h_shape_viewer):
     screen = wx.Display(0).GetClientArea()
     size = h_shape_viewer.GetSize()
     assert size.width <= screen.width and size.height <= screen.height
+
+
+def test_step_export_from_the_window(h_shape_viewer, tmp_path):
+    saved, text = h_shape_viewer.export_step(str(tmp_path / "board.step"), True, False)
+    assert saved and "board.step" in text
+    assert (tmp_path / "board.step").read_text().startswith("ISO-10303-21;")
+
+    saved, text = h_shape_viewer.export_step(str(tmp_path / "no folder" / "board.step"), False, False)
+    assert not saved and "no folder" in text
+
+
+def test_step_options_include_the_models_by_default(app, h_shape_viewer):
+    from viewer_export import StepOptions
+    with StepOptions(h_shape_viewer) as options:
+        assert options.models.GetValue() and not options.wrl.GetValue()
