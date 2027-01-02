@@ -15,7 +15,7 @@ PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if PLUGIN_DIR not in sys.path:
     sys.path.insert(0, PLUGIN_DIR)
 
-from ipc_common import board_file_path, load_config, require
+from ipc_common import board_file_path, load_config, require, write_angles
 
 require("kipy", "wx", "OpenGL", "numpy")
 
@@ -39,7 +39,8 @@ def main():
 
     app = wx.App()
     frame = FlexViewerFrame(None, extract_geometry(pcb), markers, pcb=pcb,
-                            pcb_filepath=board_path, kicad_ipc=kicad)
+                            pcb_filepath=board_path, kicad_ipc=kicad,
+                            write_over_ipc=lambda changes: write_angles(kicad.get_board(), changes))
     frame.Show()
     app.MainLoop()
 

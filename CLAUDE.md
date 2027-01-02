@@ -84,7 +84,7 @@ Code must run on Python 3.9 (KiCad on macOS): no `X | None` in annotations. Modu
 
 6. **viewer.py**: viewer window (`FlexViewerFrame`). It builds the layers in a thread and shows each one when it is ready. `viewer_panel.py` builds its controls, `angle_row.py` is the control for one fold or one named angle, and `viewer_export.py` holds the export buttons. `gl_canvas.py` holds the camera and the layers, and `gl_layers.py` draws them with OpenGL 1.5. The viewer needs PyOpenGL and numpy.
 
-7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it.
+7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it, and write changed angles to it. `save_angles.py` decides which texts to change. KiCad only notices changes made while a plugin button runs, so `swig_board.change_open_board` presses the viewer's button again.
 
 8. **step_export.py**: Built-in STEP export (pure Python, no numpy). `exact_outline.py` finds the lines and true arcs around each region, `board_frame.py` gives the plane or cylinder of each region, and `step_board.py` joins them to one solid. `step_models.py` places the component models and `step_align.py` moves a STEP model to where the footprint's WRL model is, and `step_embed.py` copies their files. `step_writer.py` writes the file. Coordinates are KiCad's (Y down) everywhere; only `StepWriter(mirror_y=True)` turns them into CAD's.
 

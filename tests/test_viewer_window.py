@@ -500,3 +500,35 @@ def test_step_options_show_what_makes_the_file_large(app, h_shape_viewer, monkey
         assert asked[-1] is True
         click(options.models, False)
         assert len(options.chart.weights) == 1 and not options.wrl.IsEnabled()
+
+
+def test_angles_are_saved_to_the_board(app, h_shape_viewer, monkeypatch):
+    """The board of this test is a text, which stands in for the one open in KiCad."""
+    frame, written = h_shape_viewer, []
+    board = {"pcb": frame.pcb}
+    frame.pcb_filepath = "/nowhere/board.kicad_pcb"
+    monkeypatch.setattr(frame, "_read_current_board", lambda: board["pcb"])
+    monkeypatch.setattr(frame, "_write_angles", written.extend)
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
+    assert not frame.btn_save_angles.IsEnabled()
+
+    before = frame.fold_markers[0].angle_degrees
+    frame.fold_sliders[0]._change(before - 12)
+    assert frame.btn_save_angles.IsEnabled()
+    frame.fold_sliders[0]._change(before)
+    assert not frame.btn_save_angles.IsEnabled()
+
+    frame.fold_sliders[0]._change(before - 12)
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.NO)
+    frame.on_save_angles(None)
+    assert written == []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
+    frame.on_save_angles(None)
+    assert [c.text for c in written] == [f"{before - 12:g}°"]
+
+
+def test_leaving_a_field_does_not_round_its_angle(app, h_shape_viewer):
+    row = h_shape_viewer.fold_sliders[0]
+    row._change(74.6958563)
+    row._on_typed(wx.CommandEvent(wx.wxEVT_TEXT_ENTER))
+    assert row.get_angle() == 74.6958563

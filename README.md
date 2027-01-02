@@ -11,7 +11,7 @@ See your flex PCB folded in 3D, straight from the KiCad PCB Editor. KiCad's own 
 ## Features
 
 - Mark a fold by selecting a line and entering the angle and bend radius
-- Adjust every bend angle live in 3D
+- Adjust every bend angle live in 3D, and save the angles to the board
 - Show traces, pads, components, 3D models and stiffeners
 - Get warnings for tight bends, and for stiffeners or components in a bend
 - Export the folded board to STEP, OBJ or STL

@@ -12,7 +12,8 @@ from config import FlexConfig
 from fold_placer import FoldMarkerCreator, mm_to_iu
 from kicad_parser import KiCadPCB
 from markers import detect_fold_markers
-from swig_board import read_open_board
+from save_angles import AngleChange
+from swig_board import read_open_board, write_angles
 
 
 @pytest.fixture
@@ -85,3 +86,30 @@ def test_package_registers_both_buttons(monkeypatch):
         action.defaults()
     assert [a.name for a in registered] == ["Create Fold", "Open Fold Viewer"]
     assert all(os.path.exists(a.icon_file_name) for a in registered)
+
+
+def test_angles_are_written_to_the_open_board(board_path):
+    board = pcbnew.LoadBoard(str(board_path))
+    _, _, leader = add_fold(board)
+    label = pcbnew.PCB_TEXT(board)
+    label.SetText("a=30")
+    label.SetLayer(pcbnew.User_1)
+    board.Add(label)
+
+    write_angles(pcbnew, board, [
+        AngleChange(leader.m_Uuid.AsString(), "45.5°", ""), AngleChange(label.m_Uuid.AsString(), "a=60", ""),
+        AngleChange(None, "b=10", "", (120.0, 100.0), "User.1")])
+
+    pcb = read_open_board(OpenBoard(board), str(board_path))
+    fold, = detect_fold_markers(pcb)
+    assert fold.angle_degrees == 45.5
+    texts = {t["text"]: (t["x"], t["y"]) for t in pcb.get_layer_texts("User.1")}
+    assert "a=60" in texts and texts["b=10"] == (120, 100)
+
+
+def test_nothing_is_written_when_a_marker_is_gone(board_path):
+    board = pcbnew.LoadBoard(str(board_path))
+    _, _, leader = add_fold(board)
+    with pytest.raises(ValueError, match="Refresh"):
+        write_angles(pcbnew, board, [AngleChange(leader.m_Uuid.AsString(), "45°", ""), AngleChange("gone", "1°", "")])
+    assert leader.GetOverrideText() == "90°"

@@ -25,8 +25,9 @@ try:
         angle_from_names, angles_after_refresh, detect_fold_markers, named_angles, named_angles_after_refresh, names_in,
     )
     from .model_layer import ModelShapes, build_models_layer
+    from .save_angles import SAME, angle_changes
     from .stiffener import extract_stiffeners
-    from .swig_board import read_open_board
+    from .swig_board import change_open_board, read_open_board, write_angles
     from .validation import validate_design, get_fold_radius_status
     from .viewer_export import ExportActions
     from .viewer_panel import MOUSE_HELP, ControlPanel
@@ -43,8 +44,9 @@ except ImportError:
         angle_from_names, angles_after_refresh, detect_fold_markers, named_angles, named_angles_after_refresh, names_in,
     )
     from model_layer import ModelShapes, build_models_layer
+    from save_angles import SAME, angle_changes
     from stiffener import extract_stiffeners
-    from swig_board import read_open_board
+    from swig_board import change_open_board, read_open_board, write_angles
     from validation import validate_design, get_fold_radius_status
     from viewer_export import ExportActions
     from viewer_panel import MOUSE_HELP, ControlPanel
@@ -61,7 +63,7 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
 
     def __init__(self, parent=None, board_geometry=None, fold_markers=None,
                  config: FlexConfig = None, pcb: KiCadPCB = None, pcb_filepath: str = None,
-                 kicad_ipc=None):
+                 kicad_ipc=None, write_over_ipc=None):
         super().__init__(
             parent,
             title="Flex PCB Viewer",
@@ -87,6 +89,7 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         self.pcb = pcb
         self.pcb_filepath = pcb_filepath
         self.kicad_ipc = kicad_ipc  # IPC connection (None for SWIG mode)
+        self._write_over_ipc = write_over_ipc  # and a function that writes a list of AngleChange
 
         # Load saved config or use provided/default
         if config:
@@ -274,6 +277,9 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         for marker, row in zip(self.fold_markers, self.fold_sliders):
             value = angle_from_names(marker.angle_label, self._names)
             row.set_differs(value is not None and abs(value - marker.angle_degrees) > 1e-6)
+        self.btn_save_angles.Enable(
+            any(abs(m.angle_degrees - angle) > SAME for m, angle in zip(self.fold_markers, self._board_angles))
+            or any(abs(angle - self._board_names.get(name, 0.0)) > SAME for name, angle in self._names.items()))
 
     def _fold_board(self):
         """Move the 3D view to the angles of the fold markers."""
@@ -439,8 +445,9 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         self.fold_panel.FitInside()
         self.fold_panel.Thaw()
 
-    def _read_names(self, markers) -> dict:
-        return named_angles(self.pcb, markers, self.config.marker_layer) if self.pcb else {}
+    def _read_names(self, markers, pcb=None) -> dict:
+        pcb = pcb or self.pcb
+        return named_angles(pcb, markers, self.config.marker_layer) if pcb else {}
 
     def _add_fold_controls(self):
         """Create a control for each named angle and each fold, or a hint when there are none."""
@@ -451,6 +458,7 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
             self._add_heading(panel, sizer, "No folds found",
                               f"Draw folds on the {self.config.marker_layer} layer with\n"
                               "Create Fold, then click Refresh.")
+            self.btn_save_angles.Disable()
             return
 
         def add(row):
@@ -544,6 +552,50 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         except Exception as e:
             wx.MessageBox(f"Error refreshing the board:\n{e}", "Refresh Error",
                           wx.OK | wx.ICON_ERROR)
+
+    def on_save_angles(self, event):
+        """Write the angles shown here to the fold markers of the board."""
+        try:
+            pcb = self._read_current_board()
+            markers = detect_fold_markers(pcb, layer=self.config.marker_layer)
+            if ([(m.item_id, m.angle_label, m.angle_degrees) for m in markers]
+                    != [(m.item_id, m.angle_label, angle) for m, angle in zip(self.fold_markers, self._board_angles)]
+                    or self._read_names(markers, pcb) != self._board_names):
+                self.on_refresh(None)
+                wx.MessageBox("The folds were changed in KiCad, and have been read again.\n\n"
+                              "Check the angles, then save them again.", "Save Angles", wx.OK | wx.ICON_INFORMATION)
+                return
+            changes = angle_changes(pcb, markers, [m.angle_degrees for m in self.fold_markers],
+                                    self._names, self.config.marker_layer)
+            if not changes:
+                return
+            lines = list(dict.fromkeys(change.description for change in changes))
+            if len(lines) > 15:
+                lines[15:] = [f"... and {len(lines) - 15} more"]
+            if wx.MessageBox("Write these angles to the board?\n\n" + "\n".join(lines)
+                             + "\n\nSave the board in KiCad afterwards to keep them in its file.",
+                             "Save Angles", wx.YES_NO | wx.ICON_QUESTION) != wx.YES:
+                return
+            self._write_angles(changes)
+        except Exception as e:
+            wx.MessageBox(f"The angles could not be saved:\n{e}", "Save Angles", wx.OK | wx.ICON_ERROR)
+            return
+        self.on_refresh(None)
+
+    def _write_angles(self, changes):
+        """Change the fold markers of the board that is open in KiCad."""
+        if self._write_over_ipc is not None:
+            self._write_over_ipc(changes)
+            return
+        try:
+            import pcbnew
+        except ImportError:
+            pcbnew = None
+        board = pcbnew.GetBoard() if pcbnew else None
+        if board is None:
+            raise ValueError("The board is not open in KiCad.")
+        change_open_board(lambda: write_angles(pcbnew, board, changes))
+        pcbnew.Refresh()
 
     @staticmethod
     def _angle_now(marker, angle, names):

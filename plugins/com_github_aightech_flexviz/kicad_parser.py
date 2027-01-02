@@ -281,6 +281,7 @@ class Dimension:
     layer: str
     value: float  # The dimension value
     text: str  # The displayed text (may include units, degree symbol)
+    item_id: str = ""
 
 
 @dataclass
@@ -351,6 +352,12 @@ class Footprint:
     pads: list = field(default_factory=list)
     model_path: str = ""
     models: list = field(default_factory=list)  # List of Model3D
+
+
+def _item_id(item) -> str:
+    """KiCad's id of an item. KiCad 7 and earlier call it tstamp."""
+    found = item['uuid'] or item['tstamp']
+    return found.get_string(0) if found else ""
 
 
 class KiCadPCB:
@@ -576,7 +583,8 @@ class KiCadPCB:
                     end_y=end_y,
                     layer=dim_layer,
                     value=value,
-                    text=text
+                    text=text,
+                    item_id=_item_id(dim)
                 ))
 
         if layer is None:
@@ -821,7 +829,7 @@ class KiCadPCB:
         """
         Get all gr_text items on a specific layer.
 
-        Returns list of dicts: [{'text': str, 'x': float, 'y': float}, ...]
+        Returns list of dicts: [{'text': str, 'x': float, 'y': float, 'id': str}, ...]
         """
         results = []
         for text_elem in self.root.find_all('gr_text'):
@@ -832,7 +840,7 @@ class KiCadPCB:
             at = text_elem['at']
             x = at.get_float(0) if at else 0.0
             y = at.get_float(1) if at else 0.0
-            results.append({'text': text, 'x': x, 'y': y})
+            results.append({'text': text, 'x': x, 'y': y, 'id': _item_id(text_elem)})
 
         # Also scan dimension text values on this layer
         for dim in self.get_dimensions(layer=layer):
@@ -841,6 +849,7 @@ class KiCadPCB:
                     'text': dim.text,
                     'x': (dim.start_x + dim.end_x) / 2,
                     'y': (dim.start_y + dim.end_y) / 2,
+                    'id': dim.item_id,
                 })
         return results
 
