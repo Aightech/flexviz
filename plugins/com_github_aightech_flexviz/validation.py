@@ -274,7 +274,8 @@ def validate_design(
     result.warnings.extend(check_bend_radius(markers, config))
 
     # Check components in bend zones
-    result.warnings.extend(check_components_in_bend_zones(markers, board))
+    if config.check_components:
+        result.warnings.extend(check_components_in_bend_zones(markers, board))
 
     return result
 

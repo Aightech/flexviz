@@ -76,7 +76,12 @@ The viewer reports an error when a fold crosses a stiffener.
 
 ## Design checks
 
-**Design checks** lists bends tighter than 6 times the board thickness, folds that cross a stiffener, and components inside a bend. Your manufacturer's limits take priority. To use another factor, save the settings and edit `min_bend_radius_factor` in the settings file.
+**Design checks** lists bends tighter than 6 times the board thickness, folds that cross a stiffener, and components inside a bend. A bend tighter than half the minimum is an error, and otherwise a warning.
+
+Set your manufacturer's limit in the **Settings** tab, under **Design checks**:
+
+- **Minimum radius (× thickness)** is the tightest bend allowed, as a multiple of the board thickness. The same limit in mm is shown below it. 0 turns this check off.
+- **Report components in bends** can be unticked when the parts in your bends are there on purpose.
 
 ## Export
 
@@ -90,7 +95,7 @@ Click **Export** and choose a format.
 
 ## Settings
 
-**Save settings** writes your choices to `<board name>.flex_config.json` next to the board. Changes to the PCB and stiffener settings are also saved right away. They are loaded the next time you open the viewer for that board.
+**Save settings** writes your choices to `<board name>.flex_config.json` next to the board. Changes to the board, stiffener and design check settings are also saved right away. They are loaded the next time you open the viewer for that board.
 
 ## Problems
 

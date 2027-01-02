@@ -195,10 +195,7 @@ def panels(window):
     return found + ([window] if isinstance(window, wx.Panel) else [])
 
 
-@pytest.mark.parametrize("page", [0, 1])
-def test_no_control_is_clipped_or_covered(app, open_viewer, test_data_dir, page):
-    frame = open_viewer((test_data_dir / "h_shape.kicad_pcb").read_text())
-    frame.pages.SetSelection(page)
+def assert_no_control_is_clipped_or_covered(app, frame):
     wx.CallLater(200, app.ExitMainLoop)
     app.MainLoop()
 
@@ -221,6 +218,33 @@ def test_no_control_is_clipped_or_covered(app, open_viewer, test_data_dir, page)
     assert checked > 20
     assert clipped == []
     assert covered == []
+
+
+@pytest.mark.parametrize("page", [0, 1])
+def test_no_control_is_clipped_or_covered(app, open_viewer, test_data_dir, page):
+    frame = open_viewer((test_data_dir / "h_shape.kicad_pcb").read_text())
+    frame.pages.SetSelection(page)
+    assert_no_control_is_clipped_or_covered(app, frame)
+
+
+def test_all_settings_can_be_reached_in_a_small_window(app, open_viewer, fold_board):
+    frame = open_viewer(fold_board)
+    frame.pages.SetSelection(1)
+    frame.SetClientSize(frame.GetClientSize().width, frame.FromDIP(450))
+    wx.CallLater(200, app.ExitMainLoop)
+    app.MainLoop()
+    page = frame.pages.GetCurrentPage()
+    lowest = max(c.GetRect().bottom for c in page.GetChildren() if not isinstance(c, wx.ScrollBar))
+    assert page.GetVirtualSize().height > lowest > page.GetClientSize().height
+
+
+def test_controls_are_not_clipped_after_a_refresh(app, open_viewer, test_data_dir):
+    """Refreshing and saving angles both make the controls of the folds again."""
+    frame = open_viewer((test_data_dir / "h_shape.kicad_pcb").read_text())
+    frame.kicad_ipc = FakeKiCad((test_data_dir / "h_shape.kicad_pcb").read_text())
+    frame.on_refresh(None)
+    settle(app, frame)
+    assert_no_control_is_clipped_or_covered(app, frame)
 
 
 @pytest.fixture
@@ -445,6 +469,7 @@ def test_all_design_problems_are_listed(h_shape_viewer):
 def test_design_checks_follow_the_angle(h_shape_viewer):
     """A sharper fold has a smaller radius, also when it is only tried out here."""
     frame = h_shape_viewer
+    frame.config.min_bend_radius_factor = 12
 
     def problems():
         frame.run_validation([])
@@ -456,6 +481,7 @@ def test_design_checks_follow_the_angle(h_shape_viewer):
 
 
 def test_errors_are_listed_before_warnings(h_shape_viewer):
+    set_number(h_shape_viewer.spin_min_radius, 12)
     kinds = [line.split(":")[0] for line in h_shape_viewer.validation_details.GetValue().splitlines()]
     assert set(kinds) == {"Error", "Warning"}
     assert kinds == sorted(kinds)
@@ -532,3 +558,50 @@ def test_leaving_a_field_does_not_round_its_angle(app, h_shape_viewer):
     row._change(74.6958563)
     row._on_typed(wx.CommandEvent(wx.wxEVT_TEXT_ENTER))
     assert row.get_angle() == 74.6958563
+
+
+def set_number(control, value):
+    control.SetValue(value)
+    event = wx.SpinDoubleEvent(wx.wxEVT_SPINCTRLDOUBLE, control.GetId(), value)
+    control.ProcessEvent(event)
+
+
+def problems_listed(frame):
+    """Problems in the list of the design checks, or none when the list is hidden."""
+    return frame.validation_details.GetValue().splitlines() if frame.validation_details.IsShown() else []
+
+
+def test_smaller_minimum_radius_gives_fewer_problems(h_shape_viewer):
+    frame = h_shape_viewer
+    assert any("radius" in line for line in problems_listed(frame))
+    build = frame._build_number
+
+    set_number(frame.spin_min_radius, 0.0)
+
+    assert not any("radius" in line for line in problems_listed(frame))
+    assert frame._build_number == build, "the 3D view does not depend on the limits"
+
+
+def test_minimum_radius_is_shown_in_mm(h_shape_viewer):
+    frame = h_shape_viewer
+    set_number(frame.spin_min_radius, 2.5)
+    assert frame.label_min_radius.GetLabel() == f"{2.5 * frame.config.flex_thickness:.2f} mm"
+
+
+def test_components_in_bends_can_be_ignored(h_shape_viewer):
+    frame = h_shape_viewer
+    assert any("bend zone" in line for line in problems_listed(frame))
+    click(frame.cb_check_components, False)
+    assert not any("bend zone" in line for line in problems_listed(frame))
+
+
+def test_limits_are_kept_for_the_board(h_shape_viewer, tmp_path):
+    frame = h_shape_viewer
+    frame.pcb_filepath = str(tmp_path / "board.kicad_pcb")
+    set_number(frame.spin_min_radius, 3.5)
+    click(frame.cb_check_components, False)
+
+    config = FlexConfig.load_for_pcb(frame.pcb_filepath)
+
+    assert config.min_bend_radius_factor == 3.5
+    assert config.check_components is False
