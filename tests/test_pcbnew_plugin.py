@@ -47,6 +47,22 @@ def test_created_fold_is_detected_with_its_exact_values(board_path):
     assert fold.radius == pytest.approx(2.0, abs=1e-3)
 
 
+def test_fold_made_from_a_line_on_the_marker_layer_keeps_its_radius(board_path):
+    """The user guide says to draw that line on User.1, where it stays."""
+    board = pcbnew.LoadBoard(str(board_path))
+    line = pcbnew.PCB_SHAPE(board)
+    line.SetShape(pcbnew.SHAPE_T_SEGMENT)
+    line.SetStart(pcbnew.VECTOR2I(mm_to_iu(120), mm_to_iu(95)))
+    line.SetEnd(pcbnew.VECTOR2I(mm_to_iu(120), mm_to_iu(155)))
+    line.SetLayer(pcbnew.User_1)
+    board.Add(line)
+    add_fold(board, angle=190, radius=1.28)
+
+    fold, = detect_fold_markers(read_open_board(OpenBoard(board), str(board_path)))
+
+    assert fold.radius == pytest.approx(1.28, abs=1e-3)
+
+
 def test_fold_is_drawn_on_the_configured_layer(board_path):
     FlexConfig(marker_layer="User.3").save_for_pcb(board_path)
     board = pcbnew.LoadBoard(str(board_path))
