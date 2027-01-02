@@ -46,12 +46,12 @@ except ImportError:
 
 try:
     from .planar_subdivision import split_board_into_regions
-    from .step_models import _resolve_model_path_for_step, _compute_component_placement
+    from .step_models import _resolve_model_path_for_step, _compute_component_placement, _shift_of_model
     from .stiffener import extract_stiffeners
     from .vectors import _normalize, _cross
 except ImportError:
     from planar_subdivision import split_board_into_regions
-    from step_models import _resolve_model_path_for_step, _compute_component_placement
+    from step_models import _resolve_model_path_for_step, _compute_component_placement, _shift_of_model
     from stiffener import extract_stiffeners
     from vectors import _normalize, _cross
 
@@ -284,6 +284,7 @@ def _write_step_with_models(pcb_solids, board_geometry, regions, thickness,
 
     # --- collect component model instances -----------------------------
     step_cache = {}        # resolved_path -> Shape
+    shifts = {}            # model path in the board -> (x, y, z)
     bbox_cache = {}        # resolved_path -> (dx, dy, dz) bounding box dims
     proto_labels = {}      # resolved_path -> TDF_Label (XDE prototype)
 
@@ -372,6 +373,10 @@ def _write_step_with_models(pcb_solids, board_geometry, regions, thickness,
                 # Build the model→world affine matrix directly.
                 # Columns = where model's X, Y, Z axes end up; translation = origin.
                 y_axis = _normalize(_cross(z_axis, x_axis))
+                if model_info.path not in shifts:
+                    shifts[model_info.path] = _shift_of_model(model_info.path, resolved, pcb_dir, pcb)
+                for axis, distance in zip((x_axis, y_axis, z_axis), shifts[model_info.path]):
+                    origin = tuple(o + a * distance for o, a in zip(origin, axis))
                 trsf = gp_Trsf()
                 trsf.SetValues(
                     x_axis[0], y_axis[0], z_axis[0], origin[0],

@@ -13,9 +13,13 @@ except ImportError:
 try:
     from .step_export import board_to_step_native
     from .step_models import describe_left_out, models_not_exported
+    from .step_options import StepOptions
+    from .step_weight import ModelWeight, board_weight, model_weights
 except ImportError:
     from step_export import board_to_step_native
     from step_models import describe_left_out, models_not_exported
+    from step_options import StepOptions
+    from step_weight import ModelWeight, board_weight, model_weights
 
 
 class ExportActions:
@@ -62,6 +66,10 @@ class ExportActions:
         if self.board_geometry is None:
             wx.MessageBox("No board geometry to export.", "Export Error", wx.OK | wx.ICON_WARNING)
             return
+        with self.step_options() as options:
+            if options.ShowModal() != wx.ID_OK:
+                return
+            models, wrl = options.models.GetValue(), options.wrl.GetValue()
         with wx.FileDialog(
             self,
             "Export STEP",
@@ -71,10 +79,6 @@ class ExportActions:
             if dialog.ShowModal() != wx.ID_OK:
                 return
             path = dialog.GetPath()
-        with StepOptions(self) as options:
-            if options.ShowModal() != wx.ID_OK:
-                return
-            models, wrl = options.models.GetValue(), options.wrl.GetValue()
 
         with wx.BusyCursor():
             saved, text = self.export_step(path, models, wrl)
@@ -83,33 +87,28 @@ class ExportActions:
         else:
             wx.MessageBox(text, "Export Error", wx.OK | wx.ICON_ERROR)
 
+    def step_options(self) -> StepOptions:
+        """The window that asks what to export, and shows what makes the file large."""
+        with wx.BusyCursor():
+            board = ModelWeight("Board and stiffeners", [], board_weight(
+                self.board_geometry, self.fold_markers or [], self._stiffeners_to_export()))
+            return StepOptions(
+                self, lambda wrl: model_weights(self.board_geometry, self._board_folder(), self.pcb, wrl), board)
+
+    def _board_folder(self):
+        return os.path.dirname(self.pcb_filepath) if self.pcb_filepath else None
+
+    def _stiffeners_to_export(self):
+        return extract_stiffeners(self.pcb, self.config) if self.pcb and self.config.has_stiffener else []
+
     def export_step(self, path: str, include_models: bool, include_wrl: bool):
         """Write the STEP file. Returns whether it worked, and a text for the user."""
-        folder = os.path.dirname(self.pcb_filepath) if self.pcb_filepath else None
-        stiffeners = extract_stiffeners(self.pcb, self.config) if self.pcb and self.config.has_stiffener else []
-        problems = []
+        folder, problems = self._board_folder(), []
         if not board_to_step_native(self.board_geometry, self.fold_markers or [], path, pcb=self.pcb,
-                                    stiffeners=stiffeners, pcb_dir=folder, include_models=include_models,
+                                    stiffeners=self._stiffeners_to_export(), pcb_dir=folder, include_models=include_models,
                                     include_wrl_models=include_wrl, problems=problems):
             return False, "STEP export failed.\n\n" + "\n".join(problems)
         text = f"Exported to:\n{path}"
         if include_models:
             text += describe_left_out(models_not_exported(self.board_geometry, folder, self.pcb, include_wrl))
         return True, text
-
-
-class StepOptions(wx.Dialog):
-    """Asks which 3D models go in a STEP file."""
-
-    def __init__(self, parent):
-        super().__init__(parent, title="STEP Export Options")
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        self.models = wx.CheckBox(self, label="Include 3D component models")
-        self.models.SetValue(True)
-        self.wrl = wx.CheckBox(self, label="Include models that only exist as WRL (larger file)")
-        self.models.Bind(wx.EVT_CHECKBOX, lambda event: self.wrl.Enable(event.IsChecked()))
-        gap = self.FromDIP(10)
-        sizer.Add(self.models, 0, wx.ALL, gap)
-        sizer.Add(self.wrl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
-        sizer.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.EXPAND | wx.ALL, gap)
-        self.SetSizerAndFit(sizer)

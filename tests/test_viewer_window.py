@@ -476,7 +476,27 @@ def test_step_export_from_the_window(h_shape_viewer, tmp_path):
     assert not saved and "no folder" in text
 
 
-def test_step_options_include_the_models_by_default(app, h_shape_viewer):
-    from viewer_export import StepOptions
-    with StepOptions(h_shape_viewer) as options:
+def test_step_options_show_what_makes_the_file_large(app, h_shape_viewer, monkeypatch):
+    import viewer_export
+    from step_weight import ModelWeight
+    asked = []
+
+    def weights(geometry, folder, pcb, wrl):
+        asked.append(wrl)
+        return [ModelWeight("/lib/usb.step", ["J1"], 30_000_000), ModelWeight("/lib/r.step", ["R1", "R2"], 9_000_000)]
+    monkeypatch.setattr(viewer_export, "model_weights", weights)
+    with h_shape_viewer.step_options() as options:
         assert options.models.GetValue() and not options.wrl.GetValue()
+        assert [os.path.basename(w.path) for w in options.chart.weights] == ["usb.step", "r.step", "Board and stiffeners"]
+        assert "About 39." in options.summary.GetLabel() and "3 placed models" in options.summary.GetLabel()
+        options.Show()
+        wx.Yield()
+        options.chart.SetSelection(1)
+        event = wx.CommandEvent(wx.wxEVT_LISTBOX, options.chart.GetId())
+        event.SetInt(1)
+        options.chart.ProcessEvent(event)
+        assert "/lib/r.step" in options.details.GetValue() and "R1, R2" in options.details.GetValue()
+        click(options.wrl, True)
+        assert asked[-1] is True
+        click(options.models, False)
+        assert len(options.chart.weights) == 1 and not options.wrl.IsEnabled()
