@@ -79,7 +79,8 @@ class AngleRow(wx.Panel):
         if limit > self.slider.GetMax():
             self.slider.SetRange(-limit, limit)
         self.slider.SetValue(round(angle))
-        self.field.ChangeValue(f"{angle:.2f}".rstrip("0").rstrip("."))
+        self._shown = f"{angle:.2f}".rstrip("0").rstrip(".")
+        self.field.ChangeValue(self._shown)
 
     def set_status(self, status: str, tooltip: str = ""):
         """Colour the dot: 'green', 'yellow' or 'red'."""
@@ -104,9 +105,10 @@ class AngleRow(wx.Panel):
             self.on_change(angle)
 
     def _on_typed(self, event):
-        text = self.field.GetValue().replace("°", "").replace(",", ".").strip()
+        text = self.field.GetValue()
         try:
-            self._change(float(text))
+            if text != self._shown:  # the field shows fewer decimals than the angle has
+                self._change(float(text.replace("°", "").replace(",", ".").strip()))
         except ValueError:
             self.set_angle(self._angle)  # not a number: show the old one again
         if event.GetEventType() == wx.wxEVT_KILL_FOCUS:

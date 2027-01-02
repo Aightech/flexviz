@@ -15,6 +15,11 @@ PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if PLUGIN_DIR not in sys.path:
     sys.path.insert(0, PLUGIN_DIR)
 
+try:
+    from .swig_board import VIEWER_ACTION, run_waiting_change
+except ImportError:
+    from swig_board import VIEWER_ACTION, run_waiting_change
+
 # Global reference to viewer window for single instance behavior
 _viewer_frame = None
 
@@ -37,6 +42,7 @@ def reload_plugin_modules():
         'gl_layers',
         'gl_canvas',
         'angle_row',
+        'save_angles',
         'viewer_panel',
         'viewer',
     ]
@@ -84,7 +90,7 @@ class OpenViewerAction(pcbnew.ActionPlugin):
     """Action to open the 3D fold viewer."""
 
     def defaults(self):
-        self.name = "Open Fold Viewer"
+        self.name = VIEWER_ACTION
         self.category = "Flex PCB"
         self.description = "Open the 3D viewer to visualize the folded flex PCB"
         self.show_toolbar_button = True
@@ -94,6 +100,9 @@ class OpenViewerAction(pcbnew.ActionPlugin):
         global _viewer_frame
 
         try:
+            if run_waiting_change():  # the viewer pressed this button to change the board
+                return
+
             # Check if viewer window already exists and is still open
             if _viewer_frame is not None:
                 try:

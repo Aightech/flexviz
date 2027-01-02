@@ -80,3 +80,50 @@ def load_config(board_path):
     """Per-board settings, or the defaults for an unsaved board."""
     from config import FlexConfig
     return FlexConfig.load_for_pcb(board_path) if board_path else FlexConfig()
+
+
+def write_angles(board, changes) -> None:
+    """
+    Give fold markers of the open board new texts, as one undo step.
+
+    Raises:
+        ValueError: If a marker is gone. Nothing is changed then.
+    """
+    from kipy.board_types import BoardLayer, BoardText
+    from kipy.geometry import Vector2
+    from kipy.util import from_mm
+    from save_angles import BOARD_CHANGED
+
+    items = {item.id.value: item for item in [*board.get_dimensions(), *board.get_text()]}
+    changed, added = [], []
+    for change in changes:
+        if change.item_id is None:
+            text = BoardText()
+            text.value = change.text
+            text.position = Vector2.from_xy(*(from_mm(v) for v in change.position))
+            text.layer = getattr(BoardLayer, "BL_" + change.layer.replace(".", "_"))
+            # The API applies no defaults
+            text.attributes.size = Vector2.from_xy(from_mm(1.5), from_mm(1.5))
+            text.attributes.stroke_width = from_mm(0.2)
+            added.append(text)
+            continue
+        item = items.get(change.item_id)
+        if item is None:
+            raise ValueError(BOARD_CHANGED)
+        if hasattr(item, "override_text"):
+            item.override_text_enabled = True
+            item.override_text = change.text
+        else:
+            item.value = change.text
+        changed.append(item)
+
+    commit = board.begin_commit()
+    try:
+        if changed:
+            board.update_items(changed)
+        if added:
+            board.create_items(added)
+        board.push_commit(commit, "Save fold angles")
+    except Exception:
+        board.drop_commit(commit)
+        raise

@@ -45,7 +45,13 @@ Click **Open Fold Viewer**. Unsaved changes in KiCad are included, and your boar
 | Move | Middle drag |
 | Zoom | Scroll wheel |
 
-The **Folds** tab lets you try other angles from -360° to 360°. Drag a slider, or type a number and press Enter. The up and down keys change it by 1°, or by 10° with Shift. The view follows at once. This does not change the board.
+The **Folds** tab lets you try other angles from -360° to 360°. Drag a slider, or type a number and press Enter. The up and down keys change it by 1°, or by 10° with Shift. The view follows at once. The board only changes when you click **Save angles to board**.
+
+**Save angles to board** writes the changed angles to the fold markers of the board that is open in KiCad. It first shows what will change. Save the board in KiCad afterwards to keep the angles in its file, or undo the change there.
+
+- A named angle is changed in its `ang1 = 90` text, so the folds keep following it. A name without such a text gets one.
+- A fold that you changed on its own gets a number, and then no longer follows its name.
+- The dotted lines stay where they are, so a larger angle gives a smaller bend radius.
 
 **Named angles** changes several folds together. See [Folds that share an angle](#folds-that-share-an-angle).
 

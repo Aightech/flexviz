@@ -119,3 +119,24 @@ def test_viewer_script_opens_its_window(server):
     finally:
         process.kill()
         process.wait()
+
+
+def test_angles_are_written_to_the_open_board(server):
+    from ipc_common import write_angles
+    from save_angles import AngleChange
+    board = connect()
+    _, created = add_fold(board, "User.3")
+    leader = next(item for item in created if hasattr(item, "override_text"))
+
+    write_angles(board, [AngleChange(leader.id.value, "45.5°", ""), AngleChange(None, "a=30", "", (120.0, 100.0), "User.3")])
+    pcb = KiCadPCB.parse(board.get_as_string())
+    assert detect_fold_markers(pcb, "User.3")[0].angle_degrees == 45.5
+    text = next(t for t in pcb.get_layer_texts("User.3") if t["text"] == "a=30")
+    assert (text["x"], text["y"]) == (120, 100)
+
+    write_angles(board, [AngleChange(text["id"], "a=60", "")])
+    assert "a=60" in [t["text"] for t in KiCadPCB.parse(board.get_as_string()).get_layer_texts("User.3")]
+
+    with pytest.raises(ValueError, match="Refresh"):
+        write_angles(board, [AngleChange(leader.id.value, "1°", ""), AngleChange("gone", "1°", "")])
+    assert detect_fold_markers(KiCadPCB.parse(board.get_as_string()), "User.3")[0].angle_degrees == 45.5

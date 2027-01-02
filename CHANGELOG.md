@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Named angles: change all folds that share a name, such as `ang1`, with one control. Formulas such as `2*ang1` follow too
 - A slider for each fold
+- **Save angles to board** writes the angles of the viewer to the fold markers in KiCad
 - The STEP export shows how much each 3D model adds to the file, so that you can find the heavy ones
 
 ### Changed
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The design checks ignored angles changed in the viewer
+- Leaving the field of an angle with more than two decimals rounded it
 - A fold whose line stopped just before the board edge had no bend, which tore the board there, in the viewer and in STEP files
 - A fold at exactly 0 degrees made everything beyond it disappear, in the viewer and in STEP files
 - 3D models with an offset or a rotation were drawn mirrored or in the wrong place

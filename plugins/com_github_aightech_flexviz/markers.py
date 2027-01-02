@@ -21,6 +21,7 @@ except ImportError:
 FOLD_MARKER_LAYER = "User.1"
 PARALLEL_TOLERANCE_DEG = 5.0  # Lines considered parallel if angle differs by less than this
 ASSOCIATION_DISTANCE_FACTOR = 3.0  # Dimension must be within this factor of line spacing
+NAME_WITH_VALUE = re.compile(r'^\s*([a-zA-Z_]\w*)\s*=\s*([+-]?\d+\.?\d*)\s*°?\s*$')  # "a = 90"
 
 
 @dataclass
@@ -48,6 +49,9 @@ class FoldMarker:
 
     # Display label for variable/formula angles (empty = numeric literal)
     angle_label: str = ""
+
+    # KiCad's id of the dimension that holds the angle
+    item_id: str = ""
 
     @property
     def angle_radians(self) -> float:
@@ -149,9 +153,8 @@ def _scan_variable_assignments(texts: list[dict]) -> dict[str, float]:
         dict mapping variable name to float value
     """
     variables = {}
-    pattern = re.compile(r'^\s*([a-zA-Z_]\w*)\s*=\s*([+-]?\d+\.?\d*)\s*°?\s*$')
     for item in texts:
-        m = pattern.match(item['text'])
+        m = NAME_WITH_VALUE.match(item['text'])
         if m:
             variables[m.group(1)] = float(m.group(2))
     return variables
@@ -654,6 +657,7 @@ def detect_fold_markers(pcb: KiCadPCB, layer: str = FOLD_MARKER_LAYER) -> list[F
         if angle is not None:
             marker = create_fold_marker(line_a, line_b, angle)
             marker.angle_label = label
+            marker.item_id = dim.item_id
             markers.append(marker)
 
     return markers
