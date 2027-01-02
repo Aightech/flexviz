@@ -507,3 +507,39 @@ def test_radius_follows_the_angle(test_data_dir):
         assert marker.radius == pytest.approx(marker.zone_width / math.radians(abs(angle)))
     marker.angle_degrees = 0
     assert marker.radius == math.inf
+
+
+def marker_board(*lines, label="90\u00b0"):
+    """A board with vertical lines at (x, stroke type) on User.1, and an angle that starts at x = 10."""
+    shapes = "".join(f'''(gr_line (start {x} 0) (end {x} 20)
+        (stroke (width 0.15) (type {stroke})) (layer "User.1"))''' for x, stroke in lines)
+    return KiCadPCB.parse(f'''(kicad_pcb (version 20240108) (generator "test")
+        (layers (0 "F.Cu" signal) (50 "User.1" user)) {shapes}
+        (dimension (type leader) (layer "User.1") (pts (xy 10 10) (xy 10 30))
+          (gr_text "{label}" (at 10 30) (layer "User.1"))))''')
+
+
+@pytest.mark.parametrize("marker", ["solid", "default", "dash", "dot"])
+@pytest.mark.parametrize("guide", ["solid", "default", "dash"])
+def test_line_used_to_create_a_fold_is_not_an_edge_of_its_bend(marker, guide):
+    """Create Fold leaves the selected line in the middle of the marker."""
+    fold, = detect_fold_markers(marker_board((10, guide), (8, marker), (12, marker)))
+    assert fold.zone_width == pytest.approx(4)
+    assert fold.center[0] == pytest.approx(10)
+
+
+def test_marker_moved_away_from_the_line_it_was_made_from():
+    fold, = detect_fold_markers(marker_board((9, "solid"), (8, "dot"), (12, "dot")))
+    assert fold.zone_width == pytest.approx(4)
+
+
+def test_angle_may_start_on_a_line_of_its_marker():
+    fold, = detect_fold_markers(marker_board((10, "solid"), (14, "solid"), (20, "solid"), (24, "solid")))
+    assert fold.zone_width == pytest.approx(4)
+    assert fold.center[0] == pytest.approx(12)
+
+
+@pytest.mark.parametrize("strokes", [("solid", "solid"), ("solid", "dash")])
+def test_markers_drawn_by_hand_may_have_solid_lines(strokes):
+    fold, = detect_fold_markers(marker_board((8, strokes[0]), (12, strokes[1])))
+    assert fold.zone_width == pytest.approx(4)

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Named angles: change all folds that share a name, such as `ang1`, with one control. Formulas such as `2*ang1` follow too
 - A slider for each fold
 - **Save angles to board** writes the angles of the viewer to the fold markers in KiCad
+- Settings for the design checks: the minimum bend radius, and whether components in a bend are reported
 - The STEP export shows how much each 3D model adds to the file, so that you can find the heavy ones
 
 ### Changed
@@ -28,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The viewer and the command line use the built-in STEP exporter also when `build123d` is installed. Use `--backend ocp` for the other one
 
 ### Fixed
+- A fold created from a line on the marker layer got half of its bend radius in the viewer, because that line was taken for an edge of the bend. Boards that already have such folds are read correctly now
+- Headings in the **Folds** tab were cut after refreshing or saving angles
 - The design checks ignored angles changed in the viewer
 - Leaving the field of an angle with more than two decimals rounded it
 - A fold whose line stopped just before the board edge had no bend, which tore the board there, in the viewer and in STEP files

@@ -21,6 +21,7 @@ except ImportError:
 FOLD_MARKER_LAYER = "User.1"
 PARALLEL_TOLERANCE_DEG = 5.0  # Lines considered parallel if angle differs by less than this
 ASSOCIATION_DISTANCE_FACTOR = 3.0  # Dimension must be within this factor of line spacing
+ON_LINE = 0.01  # mm, a point this close to a line is on it
 NAME_WITH_VALUE = re.compile(r'^\s*([a-zA-Z_]\w*)\s*=\s*([+-]?\d+\.?\d*)\s*°?\s*$')  # "a = 90"
 
 
@@ -403,6 +404,10 @@ def _point_along_lines(point: tuple, line1: GraphicLine, line2: GraphicLine) -> 
     return (min_proj - margin) <= proj <= (max_proj + margin)
 
 
+def _is_solid(line: GraphicLine) -> bool:
+    return line.stroke_type in ('solid', 'default')
+
+
 def similar_parallel_pairs(lines: list[GraphicLine]) -> list[tuple[GraphicLine, GraphicLine, float]]:
     """All pairs of parallel lines with a similar length, and their distance."""
     lengths = [_line_length(line) for line in lines]
@@ -428,16 +433,24 @@ def find_containing_line_pair(
 
     Returns:
         The pair that has the point between its lines and within their length.
-        If several pairs match, the one with the smallest distance.
+        If several pairs match, the one with the smallest distance, without
+        the line that Create Fold was given. It leaves that line between the
+        two that it draws.
     """
-    best_pair = None
-    best_distance = float('inf')
-    for line1, line2, distance in pairs:
-        if (distance < best_distance
-                and _point_between_parallel_lines(point, line1, line2)
-                and _point_along_lines(point, line1, line2)):
-            best_pair, best_distance = (line1, line2), distance
-    return best_pair
+    found = [(_is_solid(line1) != _is_solid(line2), distance, line1, line2)
+             for line1, line2, distance in pairs
+             if _point_between_parallel_lines(point, line1, line2) and _point_along_lines(point, line1, line2)]
+    if not found:
+        return None
+    # A dotted and a solid line rarely belong together
+    _, distance, line1, line2 = min(found, key=lambda pair: pair[:2])
+
+    for middle, edge in ((line1, line2), (line2, line1)):
+        if _distance_point_to_line(point, middle) < ON_LINE:
+            for _, full_distance, a, b in found:
+                if (edge is a or edge is b) and abs(full_distance - 2 * distance) < ON_LINE:
+                    return a, b
+    return line1, line2
 
 
 def _get_line_pair_bbox(line1: GraphicLine, line2: GraphicLine, margin: float = 0) -> tuple:

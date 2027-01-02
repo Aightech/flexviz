@@ -142,6 +142,8 @@ class ControlPanel:
         """Bold title of a group of controls, with an optional explanation in grey."""
         title = wx.StaticText(parent, label=text)
         title.SetFont(title.GetFont().Bold().Scaled(1.1))
+        # wx still gives the width of normal text here, until the title has been shown
+        title.SetMinSize((title.GetFullTextExtent(text, title.GetFont())[0] + self.FromDIP(4), -1))
         sizer.Add(title, 0, wx.LEFT | wx.RIGHT | wx.TOP, self.FromDIP(10))
         if hint:
             explanation = wx.StaticText(parent, label=hint)
@@ -150,7 +152,8 @@ class ControlPanel:
         sizer.AddSpacer(self.FromDIP(6))
 
     def _make_settings(self, parent):
-        page = wx.Panel(parent)
+        page = wx.ScrolledWindow(parent)
+        page.SetScrollRate(0, self.FromDIP(12))
         column = wx.BoxSizer(wx.VERTICAL)
         gap = self.FromDIP(8)
         grid = None
@@ -202,6 +205,22 @@ class ControlPanel:
             self.config.stiffener_layer_bottom, self.on_settings_changed)
         self.label_stiffener_status = wx.StaticText(page, label="")
         column.Add(self.label_stiffener_status, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, self.FromDIP(10))
+
+        start_group("Design checks")
+        self.spin_min_radius = add(
+            "Minimum radius (× thickness)",
+            wx.SpinCtrlDouble(page, value=str(self.config.min_bend_radius_factor), min=0.0, max=100.0, inc=0.5,
+                              initial=self.config.min_bend_radius_factor),
+            "Tighter bends give a warning, and an error below half of this. Ask your manufacturer for the limit. "
+            "0 turns this check off")
+        self.spin_min_radius.SetDigits(1)
+        self.spin_min_radius.Bind(wx.EVT_SPINCTRLDOUBLE, self.on_limits_changed)
+        self.label_min_radius = add("For this board", wx.StaticText(page, label=f"{self.config.min_bend_radius:.2f} mm"),
+                                    "Minimum radius for the thickness of this board")
+        self.cb_check_components = wx.CheckBox(page, label="Report components in bends")
+        self.cb_check_components.SetValue(self.config.check_components)
+        self.cb_check_components.Bind(wx.EVT_CHECKBOX, self.on_limits_changed)
+        column.Add(self.cb_check_components, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, self.FromDIP(10))
 
         save = wx.Button(page, label="Save settings")
         save.SetToolTip("Keep these settings for this board")

@@ -23,6 +23,7 @@ class FlexConfig:
         stiffener_thickness: Stiffener material thickness in mm (0 = no stiffener)
         show_thickness: Whether to render 3D extrusion or flat surface
         min_bend_radius_factor: Minimum bend radius = factor × flex_thickness
+        check_components: Whether components inside a bend are reported
         bend_subdivisions: Number of strips to subdivide bend zone for smooth curves
     """
     # PCB parameters
@@ -41,6 +42,7 @@ class FlexConfig:
 
     # Validation
     min_bend_radius_factor: float = 6.0  # Min bend radius = factor × thickness
+    check_components: bool = True  # Report components inside a bend
 
     # Mesh quality
     bend_subdivisions: int = 8  # Number of strips in bend zone for smooth rendering
@@ -75,6 +77,7 @@ class FlexConfig:
             "stiffener_thickness": self.stiffener_thickness,
             "show_thickness": self.show_thickness,
             "min_bend_radius_factor": self.min_bend_radius_factor,
+            "check_components": self.check_components,
             "bend_subdivisions": self.bend_subdivisions,
         }
 
@@ -99,6 +102,7 @@ class FlexConfig:
             stiffener_thickness=data.get("stiffener_thickness", 0.0),
             show_thickness=data.get("show_thickness", True),
             min_bend_radius_factor=data.get("min_bend_radius_factor", 6.0),
+            check_components=data.get("check_components", True),
             bend_subdivisions=data.get("bend_subdivisions", 8),
         )
 

@@ -403,6 +403,14 @@ class FlexViewerFrame(ControlPanel, ExportActions, wx.Frame):
         # Refresh mesh with new settings
         self.update_mesh()
 
+    def on_limits_changed(self, event):
+        """Check the design again with other limits. The 3D view stays as it is."""
+        self.config.min_bend_radius_factor = self.spin_min_radius.GetValue()
+        self.config.check_components = self.cb_check_components.GetValue()
+        self.label_min_radius.SetLabel(f"{self.config.min_bend_radius:.2f} mm")
+        self._autosave_settings()
+        self.run_validation(self._stiffeners)
+
     def on_marker_layer_changed(self, event):
         """Look for fold markers on the newly chosen layer."""
         marker_idx = self.choice_marker_layer.GetSelection()
