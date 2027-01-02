@@ -6,9 +6,9 @@ Copper, pads and the simple component boxes are not exported. The 3D models of t
 
 ## What makes the file large
 
-The window that opens before the export has a bar for each model file, the heaviest first, with its share of the whole file. Select a line to see where the file is and which components use it. A STEP model is stored once however many components use it, so a large part that is used once weighs more than a small one that is used a hundred times. The sizes are estimates, usually within a few percent. They are rougher for models that only exist as WRL.
+The window that opens before the export has a bar for each model file, the heaviest first, with its share of the whole file. Select a line to see where the file is and which components use it. A STEP model is stored once however many components use it, so a large part that is used once weighs more than a small one that is used a hundred times. Entries that a model file repeats, such as the same point or direction written again for each use, are also stored once, so a model usually adds less than the size of its own file. The sizes are estimates, usually within a few percent. They are rougher for models that only exist as WRL.
 
-To make the export smaller, replace the model of a heavy component with a simpler one. Models from EasyEDA often have a tiny logo engraved on them, which takes about 0.6 MB in each file.
+To make the export smaller, replace the model of a heavy component with a simpler one. Models from EasyEDA often have a tiny logo engraved on them, which takes a few hundred kB in each file.
 
 After the export, the viewer lists the models that are missing from the file and why.
 

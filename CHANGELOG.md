@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The camera stays where it is when the board is refreshed
 - The viewer needs numpy next to PyOpenGL
 - STEP files hold the board as one exact solid instead of one block for each region, and component models keep their colours
+- STEP files with component models are about half as large, because entries that a model repeats are stored once
 - STEP export includes the component models unless you untick them, and lists those that are missing
 - The viewer and the command line use the built-in STEP exporter also when `build123d` is installed. Use `--backend ocp` for the other one
 
