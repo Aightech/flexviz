@@ -20,6 +20,10 @@ from markers import (
     _distance_between_parallel_lines,
     _parse_angle_from_text,
     _scan_variable_assignments,
+    angle_from_names,
+    named_angles,
+    named_angles_after_refresh,
+    names_in,
 )
 
 
@@ -456,3 +460,50 @@ class TestFoldMarkerEdgeCases:
             assert marker.angle_radians == pytest.approx(
                 math.radians(angle_deg), abs=1e-10
             )
+
+
+class TestNamedAngles:
+    """Angles written as a name or a formula, such as "ang", "-ang" or "2*ang"."""
+
+    def test_names_used_by_the_folds_with_their_board_values(self, test_data_dir):
+        pcb = KiCadPCB.load(test_data_dir / "h_shape.kicad_pcb")
+        names = named_angles(pcb, detect_fold_markers(pcb))
+        assert names == {"ang": 50.0, "ang2": 50.0}
+
+    def test_names_are_in_natural_order(self, test_data_dir):
+        pcb = KiCadPCB.load(test_data_dir / "h_shape.kicad_pcb")
+        markers = detect_fold_markers(pcb)
+        for marker, label in zip(markers, ["a10", "a2", "a1 + a2"]):
+            marker.angle_label = label
+        assert list(named_angles(pcb, markers[:3])) == ["a1", "a2", "a10"]
+
+    @pytest.mark.parametrize("label, expected", [("a", 30), ("-a", -30), ("2*a - b", 65), ("a + 1.5", 31.5)])
+    def test_expression_value(self, label, expected):
+        assert angle_from_names(label, {"a": 30.0, "b": -5.0}) == pytest.approx(expected)
+
+    def test_expression_uses(self):
+        assert names_in("2*ang - b_2") == {"ang", "b_2"}
+        assert names_in("") == set()
+
+    @pytest.mark.parametrize("label", ["1/a", "a("])
+    def test_expression_without_a_value(self, label):
+        assert angle_from_names(label, {"a": 0.0}) is None
+
+
+@pytest.mark.parametrize("before, shown, now, expected", [
+    ({"a": 10}, {"a": 25}, {"a": 10}, {"a": 25}),            # tried out in the viewer
+    ({"a": 10}, {"a": 25}, {"a": 40}, {"a": 40}),            # edited on the board
+    ({"a": 10}, {"a": 25}, {"a": 10, "b": 5}, {"a": 25, "b": 5}),
+    ({"a": 10}, {"a": 25}, {}, {}),
+])
+def test_named_angles_after_refresh(before, shown, now, expected):
+    assert named_angles_after_refresh(before, shown, now) == expected
+
+
+def test_radius_follows_the_angle(test_data_dir):
+    marker = detect_fold_markers(KiCadPCB.load(test_data_dir / "h_shape.kicad_pcb"))[0]
+    for angle in (90, -45):
+        marker.angle_degrees = angle
+        assert marker.radius == pytest.approx(marker.zone_width / math.radians(abs(angle)))
+    marker.angle_degrees = 0
+    assert marker.radius == math.inf

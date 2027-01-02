@@ -71,7 +71,6 @@ def _make_fold_marker(center, axis, zone_width, angle_degrees=90.0):
         line_b_end=line_b_end,
         angle_degrees=angle_degrees,
         zone_width=zone_width,
-        radius=radius,
         axis=axis,
         center=center,
     )

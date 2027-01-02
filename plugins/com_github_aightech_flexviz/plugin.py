@@ -36,6 +36,8 @@ def reload_plugin_modules():
         'model_layer',
         'gl_layers',
         'gl_canvas',
+        'angle_row',
+        'viewer_panel',
         'viewer',
     ]
 

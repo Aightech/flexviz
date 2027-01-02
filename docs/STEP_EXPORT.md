@@ -1,6 +1,6 @@
 # STEP export
 
-Click **Export STEP** in the viewer. This works in every KiCad version without installing anything. The file contains the folded board as solid geometry, with true planes and cylinders rather than triangles.
+In the viewer, click **Export** and choose **STEP**. This works in every KiCad version without installing anything. The file contains the folded board as solid geometry, with true planes and cylinders rather than triangles.
 
 Copper, pads and the simple component boxes are not exported. You can choose to include the 3D models of the components.
 

@@ -26,6 +26,15 @@ To change a fold, edit the label or move the lines in KiCad, then click **Refres
 
 The marker layer must be enabled in the board, under **File > Board Setup > Board Editor Layers**.
 
+### Folds that share an angle
+
+Instead of a number, a fold's label can be a name or a formula:
+
+1. Change the label of each fold to a name, for example `ang1`, or to a formula such as `-ang1`, `2*ang1` or `ang1 + 10`.
+2. Write the value as a separate text on the marker layer: `ang1=90`.
+
+The viewer then shows one control for `ang1` that changes all these folds together. You can still change one fold on its own. It is marked with ≠ and follows its name again the next time you change that.
+
 ## View it
 
 Click **Open Fold Viewer**. Unsaved changes in KiCad are included, and your board file is not modified.
@@ -36,13 +45,17 @@ Click **Open Fold Viewer**. Unsaved changes in KiCad are included, and your boar
 | Move | Middle drag |
 | Zoom | Scroll wheel |
 
-**Fold Angles** lets you try other angles from -360° to 360°. The view follows while you turn the control. This does not change the board. **Refresh** keeps the angles you are trying out, except for folds whose angle you changed in KiCad. The dot beside each fold is green when it is fine, yellow for a warning and red for an error. Point at it to see why.
+The **Folds** tab lets you try other angles from -360° to 360°. Drag a slider, or type a number and press Enter. The up and down keys change it by 1°, or by 10° with Shift. The view follows at once. This does not change the board.
 
-**Display Options** turns traces, pads, component boxes, stiffeners and 3D models on and off. 3D models load the first time you show them, and much faster the next time. Models that KiCad has never shown are converted with KiCad itself. Parts that sit on a bend are drawn rigid.
+**Named angles** changes several folds together. See [Folds that share an angle](#folds-that-share-an-angle).
 
-**Bend quality** is the number of flat strips used to draw each bend.
+**Refresh** keeps the angles you are trying out, except for folds whose angle you changed in KiCad. The dot beside each fold is green when it is fine, yellow for a warning and red for an error. Point at it to see why.
 
-**Marker layer** selects where folds are read from, and where **Create Fold** draws them.
+The checkboxes at the top show and hide traces, pads, component boxes, 3D models and stiffeners. 3D models load the first time you show them, and much faster the next time. Models that KiCad has never shown are converted with KiCad itself. Parts that sit on a bend are drawn rigid.
+
+**Strips per bend**, in the **Settings** tab, is the number of flat strips used to draw each bend.
+
+**Marker layer**, in the same tab, selects where folds are read from, and where **Create Fold** draws them.
 
 ### 3D models that are not found
 
@@ -51,30 +64,32 @@ Models are looked up in KiCad's own library, in the project folder, and next to 
 ## Stiffeners
 
 1. Draw closed shapes on a free layer, for example `User.2`.
-2. In the viewer, set the **Thickness**, and choose that layer as **Top layer** or **Bottom layer**.
+2. In the viewer's **Settings** tab, set the **Thickness**, and choose that layer as **Top layer** or **Bottom layer**.
 
 The viewer reports an error when a fold crosses a stiffener.
 
 ## Design checks
 
-The **Validation** panel lists bends tighter than 6 times the board thickness, folds that cross a stiffener, and components inside a bend. Your manufacturer's limits take priority. To use another factor, save the settings and edit `min_bend_radius_factor` in the settings file.
+**Design checks** lists bends tighter than 6 times the board thickness, folds that cross a stiffener, and components inside a bend. Your manufacturer's limits take priority. To use another factor, save the settings and edit `min_bend_radius_factor` in the settings file.
 
 ## Export
 
-| Button | For |
+Click **Export** and choose a format.
+
+| Format | For |
 |---|---|
-| **Export STEP** | CAD tools such as FreeCAD, Fusion and SolidWorks. See the [STEP guide](STEP_EXPORT.md) |
-| **Export OBJ** | Blender and other 3D software |
-| **Export STL** | 3D printing |
+| **STEP** | CAD tools such as FreeCAD, Fusion and SolidWorks. See the [STEP guide](STEP_EXPORT.md) |
+| **OBJ** | Blender and other 3D software |
+| **STL** | 3D printing |
 
 ## Settings
 
-**Save Settings** writes your choices to `<board name>.flex_config.json` next to the board. Changes to the PCB and stiffener settings are also saved right away. They are loaded the next time you open the viewer for that board.
+**Save settings** writes your choices to `<board name>.flex_config.json` next to the board. Changes to the PCB and stiffener settings are also saved right away. They are loaded the next time you open the viewer for that board.
 
 ## Problems
 
-**"No fold markers found"**: check that **Marker layer** is the layer you drew on, and that each fold still has both dotted lines and its angle label.
+**"No folds found"**: check that **Marker layer** is the layer you drew on, and that each fold still has both dotted lines and its angle label.
 
-**The viewer is slow**: turn off 3D models, or lower the bend quality. If it is still slow, [open an issue](https://github.com/Aightech/flexviz/issues) with the output of `python3 scripts/profile_viewer_load.py <your board>`.
+**The viewer is slow**: turn off 3D models, or lower the number of strips per bend. If it is still slow, [open an issue](https://github.com/Aightech/flexviz/issues) with the output of `python3 scripts/profile_viewer_load.py <your board>`.
 
 **Something else**: [open an issue](https://github.com/Aightech/flexviz/issues), if possible with a small board that shows the problem.

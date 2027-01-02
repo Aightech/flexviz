@@ -93,6 +93,12 @@ def picture(frame):
     return np.frombuffer(data, np.uint8).reshape(height, width, 3).astype(int)
 
 
+def assert_same_picture(one, other):
+    """Drivers may round colours differently from one picture to the next, mostly at the edges."""
+    different = (abs(one - other).max(axis=2) > 8).mean()
+    assert different < 0.002, f"{different:.2%} of the pixels differ"
+
+
 class FakeKiCad:
     """Stands in for a running KiCad: hands out whatever board text it is given."""
 
@@ -182,19 +188,37 @@ def test_layer_hidden_during_an_angle_change_is_correct_when_shown(app, open_vie
     assert after_toggle == vertices(frame, "pads")
 
 
-def visible_controls(panel):
-    return [c for c in panel.GetChildren() if c.IsShown() and not isinstance(c, wx.StaticBox)]
+def panels(window):
+    """All panels below a window that have controls."""
+    children = [c for c in window.GetChildren() if c.IsShownOnScreen() and not c.IsTopLevel()]
+    found = [p for c in children if isinstance(c, (wx.Panel, wx.SplitterWindow, wx.BookCtrlBase)) for p in panels(c)]
+    return found + ([window] if isinstance(window, wx.Panel) else [])
 
 
-def test_no_control_is_clipped_or_covered(open_viewer, test_data_dir):
+@pytest.mark.parametrize("page", [0, 1])
+def test_no_control_is_clipped_or_covered(app, open_viewer, test_data_dir, page):
     frame = open_viewer((test_data_dir / "h_shape.kicad_pcb").read_text())
-    controls = visible_controls(frame.fold_panel)
+    frame.pages.SetSelection(page)
+    wx.CallLater(200, app.ExitMainLoop)
+    app.MainLoop()
 
-    clipped = [c.GetLabel() or type(c).__name__ for c in controls
-               if c.GetSize().width < c.GetBestSize().width and not isinstance(c, wx.TextCtrl)]
-    covered = [(a.GetLabel(), b.GetLabel()) for i, a in enumerate(controls) for b in controls[i + 1:]
-               if a.GetRect().Intersects(b.GetRect())]
+    checked, clipped, covered = 0, [], []
+    for panel in panels(frame):
+        # On macOS the scroll bar of a panel is one of its children, beside the scrolled area
+        controls = [c for c in panel.GetChildren() if c.IsShown() and not isinstance(c, wx.ScrollBar)]
+        scrolls = isinstance(panel, wx.ScrolledWindow)
+        for i, c in enumerate(controls):
+            checked += 1
+            name = c.GetLabel() or type(c).__name__
+            if isinstance(c, (wx.StaticText, wx.CheckBox, wx.Button, wx.Choice, wx.SpinCtrl, wx.SpinCtrlDouble)):
+                if c.GetSize().width < c.GetBestSize().width:
+                    clipped.append(name)
+            if c.GetRect().right > panel.GetClientSize().width or (
+                    not scrolls and c.GetRect().bottom > panel.GetClientSize().height):
+                clipped.append(f"{name} leaves its panel")
+            covered += [(name, other.GetLabel()) for other in controls[i + 1:] if c.GetRect().Intersects(other.GetRect())]
 
+    assert checked > 20
     assert clipped == []
     assert covered == []
 
@@ -225,9 +249,10 @@ def test_going_back_to_an_angle_gives_the_same_picture(h_shape_viewer):
     angle = frame.fold_markers[0].angle_degrees
     before = picture(frame)
     frame.on_fold_angle_changed(0, 10)
-    picture(frame)
+    with pytest.raises(AssertionError):
+        assert_same_picture(picture(frame), before)
     frame.on_fold_angle_changed(0, angle)
-    assert (picture(frame) == before).all()
+    assert_same_picture(picture(frame), before)
 
 
 def test_the_camera_stays_where_the_user_put_it(app, h_shape_viewer):
@@ -249,9 +274,7 @@ def test_same_picture_without_graphics_card_buffers(app, h_shape_viewer):
     settle(app, frame)
     frame.canvas._prepare_layers()
     assert frame.canvas._layers["board"]["drawn"].data.buffer is None
-    # Some drivers round differently on the two paths, which shows at the edges
-    different = (abs(picture(frame) - with_buffers).max(axis=2) > 8).mean()
-    assert different < 0.002, f"{different:.2%} of the pixels differ"
+    assert_same_picture(picture(frame), with_buffers)
 
 
 def test_wireframe_changes_the_picture(h_shape_viewer):
@@ -296,3 +319,149 @@ def test_install_command_names_python_and_not_kicad(tmp_path, monkeypatch, progr
     monkeypatch.setattr(gl_canvas.sys, "executable", str(tmp_path / program))
     text = gl_canvas.install_instructions(["PyOpenGL", "numpy"])
     assert f'"{tmp_path / python}" -m pip install PyOpenGL numpy' in text
+
+
+# -- named angles ------------------------------------------------------------------------
+# On the H shape, folds 4 and 5 are "ang", fold 2 is "2*ang2", and the others are numbers.
+
+def angles(frame):
+    """Angle of each fold, after checking that the controls and the 3D view agree."""
+    shown = [row.get_angle() for row in frame.fold_sliders]
+    assert shown == [m.angle_degrees for m in frame.fold_markers]
+    return shown
+
+
+def type_angle(row, text):
+    """Type in the number field of a row and press Enter."""
+    row.field.SetValue(text)
+    event = wx.CommandEvent(wx.wxEVT_TEXT_ENTER, row.field.GetId())
+    row.field.ProcessEvent(event)
+
+
+def drag_slider(row, value):
+    row.slider.SetValue(value)
+    row.slider.ProcessEvent(wx.CommandEvent(wx.wxEVT_SLIDER, row.slider.GetId()))
+
+
+def test_named_angle_moves_all_its_folds(h_shape_viewer):
+    frame = h_shape_viewer
+    before, shape = angles(frame), vertices(frame, "board")
+    assert list(frame.named_rows) == ["ang", "ang2"]
+
+    type_angle(frame.named_rows["ang"], "20")
+
+    expected = list(before)
+    expected[3] = expected[4] = 20
+    assert angles(frame) == expected
+    together = vertices(frame, "board")
+    assert together != shape
+
+    type_angle(frame.named_rows["ang"], "50")
+    for fold in (3, 4):
+        type_angle(frame.fold_sliders[fold], "20")
+    assert vertices(frame, "board") == together
+
+
+def test_formula_follows_its_name(h_shape_viewer):
+    drag_slider(h_shape_viewer.named_rows["ang2"], -15)
+    assert angles(h_shape_viewer)[1] == -30
+
+
+def test_fold_changed_on_its_own_is_marked_until_its_name_changes(h_shape_viewer):
+    frame = h_shape_viewer
+    type_angle(frame.fold_sliders[3], "-7.5")
+    assert angles(frame)[3:5] == [-7.5, 50]
+    assert [row.differs for row in frame.fold_sliders[3:5]] == [True, False]
+
+    drag_slider(frame.named_rows["ang"], 30)
+
+    assert angles(frame)[3:5] == [30, 30]
+    assert [row.differs for row in frame.fold_sliders[3:5]] == [False, False]
+
+
+def test_refresh_keeps_a_named_angle_unless_the_board_changed_it(app, h_shape_viewer, test_data_dir):
+    frame = h_shape_viewer
+    text = (test_data_dir / "h_shape.kicad_pcb").read_text()
+    frame.kicad_ipc = kicad = FakeKiCad(text)
+    type_angle(frame.named_rows["ang"], "20")
+    type_angle(frame.named_rows["ang2"], "10")
+
+    frame.on_refresh(None)
+    settle(app, frame)
+    assert {n: r.get_angle() for n, r in frame.named_rows.items()} == {"ang": 20, "ang2": 10}
+    assert [angles(frame)[i] for i in (1, 3, 4)] == [20, 20, 20]
+
+    kicad.text = text.replace('"ang=50"', '"ang=35"')
+    frame.on_refresh(None)
+    settle(app, frame)
+    assert {n: r.get_angle() for n, r in frame.named_rows.items()} == {"ang": 35, "ang2": 10}
+    assert [angles(frame)[i] for i in (1, 3, 4)] == [20, 35, 35]
+    assert not any(row.differs for row in frame.fold_sliders)
+
+
+def test_fold_that_gets_a_name_in_kicad_follows_the_tried_value(app, h_shape_viewer, test_data_dir):
+    frame = h_shape_viewer
+    text = (test_data_dir / "h_shape.kicad_pcb").read_text()
+    frame.kicad_ipc = kicad = FakeKiCad(text)
+    type_angle(frame.named_rows["ang2"], "10")
+    kicad.text = text.replace('"2*ang2"', '"3*ang2"')
+    frame.on_refresh(None)
+    settle(app, frame)
+    assert angles(frame)[1] == 30
+
+
+def test_no_named_section_without_names(open_viewer, fold_board):
+    frame = open_viewer(fold_board)
+    assert frame.named_rows == {}
+
+
+@pytest.mark.parametrize("text, expected", [("12,5", 12.5), ("-400", -360), ("30°", 30), ("abc", 45), ("", 45)])
+def test_typed_angle(h_shape_viewer, text, expected):
+    row = h_shape_viewer.fold_sliders[0]
+    assert row.get_angle() == 45
+    type_angle(row, text)
+    assert angles(h_shape_viewer)[0] == expected
+    assert float(row.field.GetValue()) == expected
+
+
+def test_scrolling_over_a_slider_does_not_fold(h_shape_viewer):
+    row = h_shape_viewer.fold_sliders[0]
+    event = wx.MouseEvent(wx.wxEVT_MOUSEWHEEL)
+    event.SetWheelRotation(120)
+    event.SetWheelDelta(120)
+    event.SetEventObject(row.slider)
+    assert row.slider.ProcessEvent(event)  # handled, so the slider itself does not see it
+    assert angles(h_shape_viewer)[0] == 45
+
+
+def test_all_design_problems_are_listed(h_shape_viewer):
+    frame = h_shape_viewer
+    for row in frame.fold_sliders:
+        type_angle(row, "300")
+    frame.run_validation([])
+    assert len(frame.validation_details.GetValue().splitlines()) >= 8
+
+
+def test_design_checks_follow_the_angle(h_shape_viewer):
+    """A sharper fold has a smaller radius, also when it is only tried out here."""
+    frame = h_shape_viewer
+
+    def problems():
+        frame.run_validation([])
+        return [line for line in frame.validation_details.GetValue().splitlines() if "Fold 6: radius" in line]
+
+    assert problems() and problems()[0].startswith("Error")
+    type_angle(frame.fold_sliders[5], "10")
+    assert problems() == []
+
+
+def test_errors_are_listed_before_warnings(h_shape_viewer):
+    kinds = [line.split(":")[0] for line in h_shape_viewer.validation_details.GetValue().splitlines()]
+    assert set(kinds) == {"Error", "Warning"}
+    assert kinds == sorted(kinds)
+
+
+def test_window_fits_on_the_screen(h_shape_viewer):
+    screen = wx.Display(0).GetClientArea()
+    size = h_shape_viewer.GetSize()
+    assert size.width <= screen.width and size.height <= screen.height

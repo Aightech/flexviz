@@ -495,7 +495,6 @@ class TestFoldRecipeEdgeCases:
             line_b_start=(0, 45), line_b_end=(100, 45),
             angle_degrees=90.0,
             zone_width=10.0,
-            radius=10.0 / math.radians(90.0),
             axis=(1, 0),
             center=(50, 40),
         )
@@ -535,7 +534,6 @@ class TestFoldRecipeEdgeCases:
             line_b_start=(0, 33), line_b_end=(100, 33),
             angle_degrees=45.0,
             zone_width=6.0,
-            radius=6.0 / math.radians(45.0),
             axis=(1, 0),
             center=(50, 30),
         )
@@ -545,7 +543,6 @@ class TestFoldRecipeEdgeCases:
             line_b_start=(0, 63), line_b_end=(100, 63),
             angle_degrees=45.0,
             zone_width=6.0,
-            radius=6.0 / math.radians(45.0),
             axis=(1, 0),
             center=(50, 60),
         )
@@ -580,7 +577,6 @@ class TestFoldRecipeEdgeCases:
             line_b_start=(0, 45), line_b_end=(100, 45),
             angle_degrees=90.0,
             zone_width=10.0,
-            radius=10.0 / math.radians(90.0),
             axis=(1, 0),
             center=(50, 40),
         )

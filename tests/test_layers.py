@@ -24,7 +24,7 @@ def fold_at(x, angle=90.0, width=5.0, height=30.0):
     """A fold across the board, with its bend from x - width/2 to x + width/2."""
     a, b = x - width / 2, x + width / 2
     return FoldMarker((a, 0), (a, height), (b, 0), (b, height), angle, width,
-                      width / math.radians(abs(angle)), (0.0, -1.0), (x, height / 2))
+                      (0.0, -1.0), (x, height / 2))
 
 
 def rectangle(traces=(), pads=(), components=(), cutouts=(), layer="F.Cu", size=(120, 30)):
