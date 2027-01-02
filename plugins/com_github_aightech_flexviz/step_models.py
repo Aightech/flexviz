@@ -7,11 +7,13 @@ try:
     from .bend_transform import _apply_rotation, _multiply_matrices
     from .board_frame import part_frame
     from .model_loader import expand_kicad_vars, load_model
+    from .step_align import shift_to_mesh
     from .vectors import _add, _scale
 except ImportError:
     from bend_transform import _apply_rotation, _multiply_matrices
     from board_frame import part_frame
     from model_loader import expand_kicad_vars, load_model
+    from step_align import shift_to_mesh
     from vectors import _add, _scale
 
 STEP_ENDINGS = (".step", ".stp")
@@ -35,6 +37,18 @@ def _resolve_model_path_for_step(model_path, pcb_dir=None, pcb=None, include_wrl
                 return found
         return path if include_wrl else None
     return None
+
+
+def _shift_of_model(model_path, step_path, pcb_dir=None, pcb=None) -> tuple:
+    """How far to move a STEP file, in its own axes, to be where the model of the footprint is.
+
+    Only needed when the footprint names a WRL file and the STEP file stands in for it.
+    """
+    original = expand_kicad_vars(model_path, pcb_dir, pcb)
+    if not original or not original.lower().endswith(MESH_ENDINGS):
+        return (0.0, 0.0, 0.0)
+    loaded = load_model(original)
+    return shift_to_mesh(step_path, loaded.mesh.vertices if loaded else [])
 
 
 def models_not_exported(board_geometry, pcb_dir=None, pcb=None, include_wrl=False) -> list:
@@ -107,7 +121,7 @@ def _export_component_models(writer, board_geometry, regions, thickness, pcb_dir
     A STEP model is copied into the file once, and placed for each component. A WRL
     model becomes a solid of triangles.
     """
-    files, embedded = {}, {}
+    files, embedded, shifts = {}, {}, {}
     for component in board_geometry.components:
         for model in component.models or []:
             if model.hide:
@@ -123,6 +137,10 @@ def _export_component_models(writer, board_geometry, regions, thickness, pcb_dir
                     embedded[path] = writer.embed_step_file(path)
                     if not embedded[path]:
                         print(f"STEP export: no shapes found in {path}")
+                if model.path not in shifts:
+                    shifts[model.path] = _shift_of_model(model.path, path, pcb_dir, pcb)
+                for axis, distance in zip(axes, shifts[model.path]):
+                    origin = _add(origin, _scale(axis, distance))
                 writer.add_part(embedded[path], component.reference, origin, axes[2], axes[0])
             else:
                 _add_mesh(writer, load_model(path), component.reference, origin, axes, model.scale)

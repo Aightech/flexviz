@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Named angles: change all folds that share a name, such as `ang1`, with one control. Formulas such as `2*ang1` follow too
 - A slider for each fold
+- The STEP export shows how much each 3D model adds to the file, so that you can find the heavy ones
 
 ### Changed
 - New look for the viewer: show and hide from the top bar, folds and settings in tabs, all design problems listed, smoother edges, and the axes in the corner
@@ -33,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 3D models with a path relative to their footprint library, as made by tools such as easyeda2kicad, were not found
 - Round holes, slots and stiffeners were polygons in STEP files, and holes in a bend were missing
 - STEP files were a mirror image of the board
+- A STEP model with another origin than the WRL model of the footprint was exported in the wrong place
 - Stiffeners on the top side were inside the board in STEP files, and a stiffener around a hole could be left out
 - The OCP exporter works with `build123d` 0.13 and later
 

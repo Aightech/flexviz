@@ -86,7 +86,9 @@ Code must run on Python 3.9 (KiCad on macOS): no `X | None` in annotations. Modu
 
 7. **plugin.py** / **ipc_create_fold.py**, **ipc_open_viewer.py**: Entry points of the two plugins. `swig_board.py` and `ipc_common.py` read the open board without saving it.
 
-8. **step_export.py**: Built-in STEP export (pure Python, no numpy). `exact_outline.py` finds the lines and true arcs around each region, `board_frame.py` gives the plane or cylinder of each region, and `step_board.py` joins them to one solid. `step_models.py` places the component models and `step_embed.py` copies their files. `step_writer.py` writes the file. Coordinates are KiCad's (Y down) everywhere; only `StepWriter(mirror_y=True)` turns them into CAD's.
+8. **step_export.py**: Built-in STEP export (pure Python, no numpy). `exact_outline.py` finds the lines and true arcs around each region, `board_frame.py` gives the plane or cylinder of each region, and `step_board.py` joins them to one solid. `step_models.py` places the component models and `step_align.py` moves a STEP model to where the footprint's WRL model is, and `step_embed.py` copies their files. `step_writer.py` writes the file. Coordinates are KiCad's (Y down) everywhere; only `StepWriter(mirror_y=True)` turns them into CAD's.
+
+   `step_options.py` is the window before the export. Its bars come from `step_weight.py`, which estimates what each model adds to the file.
 
    Models are found by `model_loader.expand_kicad_vars`, which uses `kicad_settings.py` to read KiCad's library tables and path variables.
 
